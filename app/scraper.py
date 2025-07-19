@@ -74,9 +74,3 @@ def scrape_courses():
             courses.append(course)
 
     return courses
-
-
-if __name__ == "__main__":
-    data = scrape_courses()
-    for course in data[:3]:
-        print(course)
