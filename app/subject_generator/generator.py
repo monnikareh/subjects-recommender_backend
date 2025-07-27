@@ -67,12 +67,29 @@ try:
         )
         upload_input.send_keys(xml_file_path)
 
-        driver.find_element(By.CSS_SELECTOR, "input[name='soubor'][value='a']").click()
+        # --- Select "Výstup do souboru" ---
+        soubor_radio = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, "input[name='soubor'][value='a']"))
+        )
+        if not soubor_radio.is_selected():
+            try:
+                soubor_radio.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", soubor_radio)
         logger.info("Selected: Výstup do souboru")
 
-        driver.find_element(By.CSS_SELECTOR, "input[name='typ'][value='xml']").click()
+        # --- Select "Výstup v XML" ---
+        xml_radio = WebDriverWait(driver, 10).until(
+            EC.presence_of_element_located((By.CSS_SELECTOR, "input[name='typ'][value='xml']"))
+        )
+        if not xml_radio.is_selected():
+            try:
+                xml_radio.click()
+            except Exception:
+                driver.execute_script("arguments[0].click();", xml_radio)
         logger.info("Selected: Výstup v XML")
 
+        # --- Select "Kódování UTF-8" ---
         encoding_radio = driver.find_element(By.CSS_SELECTOR, "input[name='kodovani'][value='utf-8']")
         if not encoding_radio.is_selected():
             try:

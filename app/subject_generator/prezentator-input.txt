@@ -2,32 +2,63 @@
   <FAKULTA>1433</FAKULTA>
   <OBDOBI>podzim 2025</OBDOBI>
   <PREDM_PAR VYPSANE="ANO"/>
-  <TFORMA>
-    KOD: <F_PREDM_KOD/>
-    FAKULTA: <F_PREDM_FAKULTA/>
-    NAZEV: <F_PREDM_NAZEV/>
-    NAZEV_ANGL: <F_PREDM_NAZEV_ANGL/>
-    OBDOBI_TYP: <F_PREDM_OBDOBI TYP="typ"/>
-    KREDITY_POCET: <F_PREDM_KREDITY_POCET/>
-    UKONCENI: <F_PREDM_UKONCENI/>
-    PREDPOKLADY: <F_PREDM_PREDPOKLADY FORMAT="předp. X"/>
-    OBORY: <F_PREDM_OBORY NAZEV_SLOVNE="ano"/>
-    FORMA_STUDIA: <F_PREDM_FORMA_STUDIA/>
-    TYP_STUDIA: <F_PREDM_TYP_STUDIA/>
-    ROZSAH_1: <F_PREDM_ROZSAH CISLO="1"/>
-    ROZSAHY: <F_PREDM_ROZSAHY/>
-    VYUKAPROBIHA: <F_PREDM_VYUKAPROBIHA/>
-    VYUKAPROBIHA_POZN: <F_PREDM_VYUKAPROBIHA_POZN/>
-    ATRIBUTY: <F_PREDM_ATRIBUTY/>
-    CILEPREDMETU: <F_PREDM_CILEPREDMETU/>
-    TEXTPREDPOKLADY: <F_PREDM_TEXTPREDPOKLADY/>
-    METODYHODNOCENI: <F_PREDM_METODYHODNOCENI/>
-    VYUKOVEMETODY: <F_PREDM_VYUKOVEMETODY/>
-    VYSTUPYZUCENI: <F_PREDM_VYSTUPYZUCENI/>
-    NABIZETMIMOOBORY: <F_PREDM_NABIZETMIMOOBORY ANO="nabízí se" NE="nenabízí se"/>
-    NAVAZUJICI: <F_PREDM_NAVAZUJICI/>
-  </TFORMA>
+
+    <TFORMA>
+      <TR>
+        <TD><F_PREDM_KOD/></TD>
+        <TD><F_PREDM_FAKULTA/></TD>
+        <TD><F_PREDM_NAZEV/></TD>
+        <TD><F_PREDM_NAZEV_ANGL/></TD>
+        <TD><F_PREDM_OBDOBI TYP="typ"/></TD>
+        <TD><F_PREDM_KREDITY_POCET/></TD>
+        <TD><F_PREDM_UKONCENI/></TD>
+        <TD><F_PREDM_PREDPOKLADY FORMAT="předp. X"/></TD>
+        <TD><F_PREDM_OBORY NAZEV_SLOVNE="ano"/></TD>
+        <TD><F_PREDM_FORMA_STUDIA/></TD>
+        <TD><F_PREDM_TYP_STUDIA/></TD>
+        <TD><F_PREDM_ROZSAH CISLO="1"/></TD>
+        <TD><F_PREDM_ROZSAHY/></TD>
+        <TD><F_PREDM_VYUKAPROBIHA/></TD>
+        <TD><F_PREDM_VYUKAPROBIHA_POZN/></TD>
+        <TD><F_PREDM_ATRIBUTY/></TD>
+        <TD><F_PREDM_CILEPREDMETU/></TD>
+        <TD><F_PREDM_TEXTPREDPOKLADY/></TD>
+        <TD><F_PREDM_METODYHODNOCENI/></TD>
+        <TD><F_PREDM_VYUKOVEMETODY/></TD>
+        <TD><F_PREDM_VYSTUPYZUCENI/></TD>
+        <TD><F_PREDM_NABIZETMIMOOBORY ANO="nabízí se" NE="nenabízí se"/></TD>
+        <TD><F_PREDM_NAVAZUJICI/></TD>
+      </TR>
+    </TFORMA>
+  <TABLE BORDER="1">
+    <TR>
+      <TH>Kód</TH>
+      <TH>Fakulta</TH>
+      <TH>Název</TH>
+      <TH>Název (AJ)</TH>
+      <TH>Období typ</TH>
+      <TH>Kredity</TH>
+      <TH>Ukončení</TH>
+      <TH>Předpoklady</TH>
+      <TH>Obory</TH>
+      <TH>Forma studia</TH>
+      <TH>Typ studia</TH>
+      <TH>Rozsah 1</TH>
+      <TH>Rozsahy</TH>
+      <TH>Výuka probíhá</TH>
+      <TH>Pozn. k výuce</TH>
+      <TH>Atributy</TH>
+      <TH>Cíle předmětu</TH>
+      <TH>Text předpoklady</TH>
+      <TH>Metody hodnocení</TH>
+      <TH>Výukové metody</TH>
+      <TH>Výstupy z učení</TH>
+      <TH>Nabízet mimo obory</TH>
+      <TH>Navazující</TH>
+    </TR>
   <DATA_PREDM MAX="1000" RAZENI_OBDOBI="vzestupne" VSECHNY_KODY="1">
     <PREDM_KOD KOD="%"/>
   </DATA_PREDM>
+  </TABLE>
+
 </TELO>
