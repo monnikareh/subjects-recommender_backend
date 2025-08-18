@@ -1,52 +1,225 @@
-# subjects-recommender
+# Subjects Recommender API
 
+A FastAPI-based REST API for managing and searching university courses/subjects data with enhanced data structure and advanced search capabilities.
 
+## Features
 
-## Getting started
+- **Enhanced Course Management**: Comprehensive course data including teachers, guarantors, enrollment statistics, and more
+- **Advanced Search**: Multi-criteria search with filters for teachers, guarantors, study forms, and completion types
+- **Comprehensive Data**: Extended course information including learning outcomes, evaluation methods, and enrollment statistics
+- **Filtering & Pagination**: Advanced filtering by various criteria with pagination support
+- **Statistics**: Detailed overview statistics about courses, teachers, and enrollment data
+- **RESTful API**: Clean, documented API endpoints with OpenAPI specification
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## What's New in This Update
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### Enhanced Data Model
+The course data model has been significantly expanded to include all 85 fields from the new prezentator output structure:
 
-## Add your files
+- **Course Management**: Guarantor, teachers, contact person, supplier workplace
+- **Academic Details**: Teaching language, course outlines, learning outcomes in multiple languages
+- **Enrollment Statistics**: Registration counts, enrollment data, success rates
+- **Grade Distribution**: Detailed breakdown of student performance (A-F, P, N, M, Z grades)
+- **Faculty-specific Data**: Separate statistics for different faculties and study programs
+- **Schedule Information**: Detailed scheduling and availability information
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### New API Endpoints
+- `/courses/advanced-search` - Multi-criteria course search
+- `/teachers` - List of all course teachers
+- `/guarantors` - List of all course guarantors
+- Enhanced `/stats` endpoint with comprehensive statistics
 
+### Improved Search Capabilities
+- Search across multiple languages (Czech, English)
+- Filter by teachers, guarantors, study forms, and completion types
+- Enhanced text search in course descriptions, learning outcomes, and outlines
+
+## API Endpoints
+
+### Core Endpoints
+
+- `GET /` - API information and available endpoints
+- `GET /courses` - Get all courses with pagination and filtering
+- `GET /courses/{course_code}` - Get specific course by code
+- `GET /search` - Basic text search with filters
+- `GET /courses/advanced-search` - Advanced multi-criteria search
+- `GET /faculties` - Get list of all faculties
+- `GET /semesters` - Get list of all semesters
+- `GET /teachers` - Get list of all teachers
+- `GET /guarantors` - Get list of all course guarantors
+- `GET /stats` - Get comprehensive database statistics
+
+### Query Parameters
+
+#### Basic Search (`/search`)
+- **q**: Text search query (required)
+- **faculty**: Filter by faculty
+- **semester**: Filter by semester
+- **min_credits/max_credits**: Credit range filtering
+- **limit**: Maximum number of results
+
+#### Advanced Search (`/courses/advanced-search`)
+- **q**: Text search query (optional)
+- **faculty**: Filter by faculty
+- **semester**: Filter by semester
+- **min_credits/max_credits**: Credit range filtering
+- **teacher**: Filter by teacher name
+- **guarantor**: Filter by guarantor name
+- **study_form**: Filter by study form (prezenční, kombinovaná, etc.)
+- **study_type**: Filter by study type (bakalářský, magisterský, etc.)
+- **completion**: Filter by completion type (zk, k, z, etc.)
+- **limit**: Maximum number of results
+
+#### Course Listing (`/courses`)
+- **skip**: Number of records to skip (pagination)
+- **limit**: Maximum number of records to return
+- **faculty**: Filter by faculty
+- **semester**: Filter by semester
+
+## Installation
+
+1. Clone the repository:
+```bash
+git clone <repository-url>
+cd subjects-recommender
 ```
-cd existing_repo
-git remote add origin https://gitlab.fi.muni.cz/xrehako1/subjects-recommender.git
-git branch -M main
-git push -uf origin main
+
+2. Install dependencies:
+```bash
+pip install -r requirements.txt
 ```
 
-## Integrate with your tools
+3. Set up environment variables (create `.env` file):
+```bash
+# IS MUNI Credentials (for data generation)
+IS_MREDM_USERNAME=your_username_here
+IS_MREDM_PASSWORD=your_password_here
+```
 
-- [ ] [Set up project integrations](https://gitlab.fi.muni.cz/xrehako1/subjects-recommender/-/settings/integrations)
+4. Ensure the database is populated:
+```bash
+python -m app.db.data_processor
+```
 
-## Collaborate with your team
+**Note**: The system now automatically uses the latest prezentator output file and processes all 85 available fields.
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+## Running the Application
 
-## Test and Deploy
+### Option 1: Using the run script
+```bash
+python run.py
+```
 
-Use the built-in continuous integration in GitLab.
+### Option 2: Using uvicorn directly
+```bash
+uvicorn app.api:app --host 0.0.0.0 --port 8000 --reload
+```
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+### Option 3: Using the main module
+```bash
+python -m app.main
+```
 
-***
-## Tech stack
-- BeautifulSoup – for parsing HTML
-- pandas - for data processing
-- PostgreSQL - database
-- SQLAlchemy - ORM
-- FastAPI - endpoints
-- others: dotenv, logging, docker with Gunicorn + Uvicor (Deploy to Render, Heroku, VPS, or AWS depending on scale??)
+## API Documentation
+
+Once the application is running, you can access:
+
+- **Interactive API docs**: http://localhost:8000/docs
+- **ReDoc documentation**: http://localhost:8000/redoc
+- **OpenAPI schema**: http://localhost:8000/openapi.json
+
+## Example Usage
+
+### Basic course search
+```bash
+curl "http://localhost:8000/search?q=programming&faculty=FI&min_credits=3"
+```
+
+### Advanced search with multiple filters
+```bash
+curl "http://localhost:8000/courses/advanced-search?q=security&teacher=Novak&study_type=magisterský&completion=zk"
+```
+
+### Get course by code
+```bash
+curl "http://localhost:8000/courses/IA010"
+```
+
+### Get comprehensive statistics
+```bash
+curl "http://localhost:8000/stats"
+```
+
+### Get all teachers
+```bash
+curl "http://localhost:8000/teachers"
+```
+
+## Database Schema
+
+The enhanced database includes the following main table structure with all 85 fields from the new prezentator output:
+
+### Core Course Information
+- **Basic Details**: course_code, faculty, course_name, semester, credits
+- **Academic Info**: completion, prerequisites, fields_of_study, study_form, study_type
+- **Schedule**: scope, schedule, schedule_notes
+
+### Enhanced Course Data
+- **Management**: guarantor, teachers, contact_person, supplier_workplace
+- **Content**: goals, learning_outcomes, evaluation_methods, teaching_methods
+- **Multilingual**: course_name_en, goals_en, learning_outcomes_en, etc.
+- **Statistics**: enrollment counts, success rates, grade distributions
+- **Metadata**: attributes, notes, follow_up courses
+
+### Current Data Status
+- **Total Courses**: 390 (increased from 246)
+- **Unique Teachers**: 312
+- **Unique Guarantors**: 99
+- **Courses with Enrollment Data**: 16
+- **Semesters Covered**: 2 (podzim 2025, jaro 2026)
+
+## Data Generation
+
+The system supports automatic data generation from IS MUNI using the prezentator system:
+
+1. **Update Input Template**: Modify `app/subject_generator/prezentator-input.txt`
+2. **Run Generator**: Execute `python -m app.subject_generator.generator`
+3. **Process Data**: Run `python -m app.db.data_processor`
+4. **Restart API**: The new data will be automatically available
+
+## Development
+
+The project structure:
+```
+app/
+├── api.py              # FastAPI application and endpoints
+├── main.py             # Entry point for running the app
+├── db/
+│   ├── database.py     # Database connection and session management
+│   ├── models.py       # Enhanced SQLAlchemy models
+│   └── data_processor.py # XML parsing and data processing
+└── subject_generator/  # Course data source files
+    ├── generator.py    # Automated data generation from IS MUNI
+    └── prezentator-input.txt # Data extraction template
+```
+
+## Dependencies
+
+- **FastAPI**: Modern web framework for building APIs
+- **SQLAlchemy**: SQL toolkit and ORM
+- **Uvicorn**: ASGI server for running FastAPI
+- **Pydantic**: Data validation using Python type annotations
+- **Selenium**: Web automation for data generation
+- **BeautifulSoup**: HTML/XML parsing
+
+## Future Enhancements
+
+- **Real-time Data Updates**: Automated data synchronization
+- **Advanced Analytics**: Course popularity trends, success rate analysis
+- **Recommendation Engine**: Course suggestions based on student preferences
+- **Integration APIs**: Connect with other university systems
+- **Mobile App Support**: Optimized endpoints for mobile applications
+
+## License
+
+[Add your license information here]
