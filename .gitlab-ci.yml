@@ -1,0 +1,15 @@
+stages:
+  - build
+
+build-job:
+  stage: build
+  image: python:3.11
+  script:
+    - pip install --upgrade pip
+    - pip install build wheel setuptools
+    - python -m build
+  artifacts:
+    paths:
+      - dist/
+  tags:
+    - shared-fi   # required so the runner picks it up
