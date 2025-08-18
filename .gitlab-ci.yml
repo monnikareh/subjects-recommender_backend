@@ -5,9 +5,10 @@ build-job:
   stage: build
   image: python:3.11
   script:
-    - pip install --upgrade pip
-    - pip install build wheel setuptools
-    - python -m build
-  artifacts:
-    paths:
-      - dist/
+    - python -m pip install --upgrade pip
+    - pip install uvicorn fastapi
+    - pip install -r requirements.txt || true
+    - echo "Starting FastAPI app..."
+    - uvicorn app.api:app --host 0.0.0.0 --port 8000 --log-level info --reload
+  tags:
+    - shared-fi
