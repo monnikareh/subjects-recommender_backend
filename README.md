@@ -1,52 +1,125 @@
-# subjects-recommender
+# Subjects Recommender API
 
+A FastAPI-based REST API for managing and searching university courses/subjects data.
 
+## Features
 
-## Getting started
+- **Course Management**: CRUD operations for university courses
+- **Advanced Search**: Search courses by name, description, faculty, semester, and credits
+- **Filtering**: Filter courses by various criteria
+- **Statistics**: Get overview statistics about the course database
+- **RESTful API**: Clean, documented API endpoints
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## API Endpoints
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### Core Endpoints
 
-## Add your files
+- `GET /` - API information and available endpoints
+- `GET /courses` - Get all courses with pagination and filtering
+- `GET /courses/{course_code}` - Get specific course by code
+- `GET /search` - Search courses with advanced filters
+- `GET /faculties` - Get list of all faculties
+- `GET /semesters` - Get list of all semesters
+- `GET /stats` - Get database statistics
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
+### Query Parameters
 
+- **Pagination**: `skip` and `limit` for paginated results
+- **Filtering**: `faculty`, `semester`, `min_credits`, `max_credits`
+- **Search**: `q` for text search in course names and descriptions
+
+## Installation
+
+1. Clone the repository:
+```bash
+git clone <repository-url>
+cd subjects-recommender
 ```
-cd existing_repo
-git remote add origin https://gitlab.fi.muni.cz/xrehako1/subjects-recommender.git
-git branch -M main
-git push -uf origin main
+
+2. Install dependencies:
+```bash
+pip install -r requirements.txt
 ```
 
-## Integrate with your tools
+3. Ensure the database is populated:
+```bash
+python -m app.db.database
+```
 
-- [ ] [Set up project integrations](https://gitlab.fi.muni.cz/xrehako1/subjects-recommender/-/settings/integrations)
+## Running the Application
 
-## Collaborate with your team
+### Option 1: Using the run script
+```bash
+python run.py
+```
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+### Option 2: Using uvicorn directly
+```bash
+uvicorn app.api:app --host 0.0.0.0 --port 8000 --reload
+```
 
-## Test and Deploy
+### Option 3: Using the main module
+```bash
+python -m app.main
+```
 
-Use the built-in continuous integration in GitLab.
+## API Documentation
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+Once the application is running, you can access:
 
-***
-## Tech stack
-- BeautifulSoup – for parsing HTML
-- pandas - for data processing
-- PostgreSQL - database
-- SQLAlchemy - ORM
-- FastAPI - endpoints
-- others: dotenv, logging, docker with Gunicorn + Uvicor (Deploy to Render, Heroku, VPS, or AWS depending on scale??)
+- **Interactive API docs**: http://localhost:8000/docs
+- **ReDoc documentation**: http://localhost:8000/redoc
+- **OpenAPI schema**: http://localhost:8000/openapi.json
+
+## Example Usage
+
+### Get all courses
+```bash
+curl "http://localhost:8000/courses?limit=10"
+```
+
+### Search for courses
+```bash
+curl "http://localhost:8000/search?q=programming&faculty=Informatika&min_credits=3"
+```
+
+### Get course by code
+```bash
+curl "http://localhost:8000/courses/BI-AAG"
+```
+
+### Get statistics
+```bash
+curl "http://localhost:8000/stats"
+```
+
+## Database Schema
+
+The application uses SQLite with the following main table:
+
+- **courses**: Contains course information including code, name, faculty, credits, prerequisites, etc.
+
+## Development
+
+The project structure:
+```
+app/
+├── api.py              # FastAPI application and endpoints
+├── main.py             # Entry point for running the app
+├── db/
+│   ├── database.py     # Database connection and session management
+│   ├── models.py       # SQLAlchemy models
+│   └── data_processor.py # XML parsing and data processing
+└── subject_generator/  # Course data source files
+```
+
+## Dependencies
+
+- **FastAPI**: Modern web framework for building APIs
+- **SQLAlchemy**: SQL toolkit and ORM
+- **Uvicorn**: ASGI server for running FastAPI
+- **Pydantic**: Data validation using Python type annotations
+
+## License
+
+[Add your license information here]
