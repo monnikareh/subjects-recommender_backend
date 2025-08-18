@@ -6,9 +6,9 @@ build-job:
   image: python:3.11
   script:
     - python -m pip install --upgrade pip
+    - pip install -r requirements.txt
     - pip install uvicorn fastapi
-    - pip install -r requirements.txt || true
-    - echo "Starting FastAPI app..."
-    - uvicorn app.api:app --host 0.0.0.0 --port 8000 --log-level info --reload
+    # Check that FastAPI can start without blocking
+    - python -c "import uvicorn; uvicorn.run('app.api:app', host='0.0.0.0', port=8000, log_level='info', lifespan='off')"
   tags:
     - shared-fi
