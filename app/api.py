@@ -11,16 +11,34 @@ from app.db.models import Course
 class CourseResponse(BaseModel):
     id: int
     course_code: str
+    course_code_without_faculty: Optional[str]
     faculty: Optional[str]
     course_name: str
     course_name_en: Optional[str]
+    course_name_en_short: Optional[str]
+    teaching_language: Optional[str]
     semester: Optional[str]
     credits: Optional[int]
+    credits_count: Optional[int]
+    credits_study: Optional[str]
     completion: Optional[str]
+    
+    # Course management
+    guarantor: Optional[str]
+    guarantor_department: Optional[str]
+    faculty_inclusion: Optional[str]
+    supplier_workplace: Optional[str]
+    contact_person: Optional[str]
+    teachers: Optional[str]
+    teacher_info: Optional[str]
+    semester_count: Optional[str]
     
     # Prerequisites and requirements
     prerequisites: Optional[str]
     prerequisites_text: Optional[str]
+    prerequisites_text_en: Optional[str]
+    max_limit: Optional[str]
+    max_limit_notes: Optional[str]
     
     # Study information
     fields_of_study: Optional[str]
@@ -32,19 +50,73 @@ class CourseResponse(BaseModel):
     scope: Optional[str]
     schedule: Optional[str]
     schedule_notes: Optional[str]
+    is_listed: Optional[str]
+    is_offered: Optional[str]
+    schedule_details: Optional[str]
+    availability: Optional[str]
     
     # Course attributes and goals
     attributes: Optional[str]
+    attribute_abbreviation: Optional[str]
     goals: Optional[str]
+    goals_en: Optional[str]
+    outline: Optional[str]
+    outline_en: Optional[str]
     
     # Evaluation and teaching methods
     evaluation_methods: Optional[str]
+    evaluation_methods_en: Optional[str]
     teaching_methods: Optional[str]
+    teaching_methods_en: Optional[str]
     learning_outcomes: Optional[str]
+    learning_outcomes_en: Optional[str]
     
     # Additional information
+    syllabus: Optional[str]
     offer_outside_fields: Optional[str]
+    notes: Optional[str]
     follow_up: Optional[str]
+    
+    # Registration and enrollment statistics
+    registered_count: Optional[int]
+    registered_only_count: Optional[int]
+    enrolled_count: Optional[int]
+    enrolled_form_count: Optional[int]
+    enrolled_only_count: Optional[int]
+    successful_count: Optional[int]
+    recognized_count: Optional[int]
+    average_grade: Optional[float]
+    
+    # Grade distribution
+    grade_a_count: Optional[int]
+    grade_b_count: Optional[int]
+    grade_c_count: Optional[int]
+    grade_d_count: Optional[int]
+    grade_e_count: Optional[int]
+    grade_f_count: Optional[int]
+    grade_p_count: Optional[int]
+    grade_n_count: Optional[int]
+    grade_m_count: Optional[int]
+    grade_z_count: Optional[int]
+    
+    # Additional statistics
+    exam_count: Optional[int]
+    semester_group_enrolled: Optional[int]
+    math_faculty_registered: Optional[int]
+    math_faculty_enrolled: Optional[int]
+    math_faculty_successful: Optional[int]
+    foreign_faculty_registered: Optional[int]
+    foreign_faculty_enrolled: Optional[int]
+    foreign_faculty_successful: Optional[int]
+    faculty_registered: Optional[int]
+    faculty_enrolled: Optional[int]
+    faculty_successful: Optional[int]
+    mo_successful: Optional[int]
+    co_successful: Optional[int]
+    
+    # Additional metadata
+    survey_cancelled: Optional[str]
+    gender_publication: Optional[str]
 
     class Config:
         from_attributes = True
@@ -89,8 +161,11 @@ async def root():
         "endpoints": {
             "courses": "/courses",
             "search": "/search",
+            "advanced_search": "/courses/advanced-search",
             "faculties": "/faculties",
             "semesters": "/semesters",
+            "teachers": "/teachers",
+            "guarantors": "/guarantors",
             "course_by_code": "/courses/{course_code}"
         }
     }
@@ -115,6 +190,62 @@ async def get_courses(
     courses = query.offset(skip).limit(limit).all()
     return courses
 
+@app.get("/courses/advanced-search")
+async def advanced_search_courses(
+    q: Optional[str] = Query(None, description="Search query for course name or description"),
+    faculty: Optional[str] = Query(None, description="Filter by faculty"),
+    semester: Optional[str] = Query(None, description="Filter by semester"),
+    min_credits: Optional[int] = Query(None, ge=0, description="Minimum credits"),
+    max_credits: Optional[int] = Query(None, ge=0, description="Maximum credits"),
+    teacher: Optional[str] = Query(None, description="Filter by teacher"),
+    guarantor: Optional[str] = Query(None, description="Filter by guarantor"),
+    study_form: Optional[str] = Query(None, description="Filter by study form"),
+    study_type: Optional[str] = Query(None, description="Filter by study type"),
+    completion: Optional[str] = Query(None, description="Filter by completion type"),
+    limit: int = Query(50, ge=1, le=200, description="Maximum number of results"),
+    db: Session = Depends(get_db)
+):
+    """Advanced search with multiple filters"""
+    query = db.query(Course)
+    
+    if q:
+        query = query.filter(
+            (Course.course_name.ilike(f"%{q}%")) |
+            (Course.course_name_en.ilike(f"%{q}%")) |
+            (Course.goals.ilike(f"%{q}%")) |
+            (Course.learning_outcomes.ilike(f"%{q}%"))
+        )
+    
+    if faculty:
+        query = query.filter(Course.faculty.ilike(f"%{faculty}%"))
+    
+    if semester:
+        query = query.filter(Course.semester.ilike(f"%{semester}%"))
+    
+    if min_credits is not None:
+        query = query.filter(Course.credits >= min_credits)
+    
+    if max_credits is not None:
+        query = query.filter(Course.credits <= max_credits)
+    
+    if teacher:
+        query = query.filter(Course.teachers.ilike(f"%{teacher}%"))
+    
+    if guarantor:
+        query = query.filter(Course.guarantor.ilike(f"%{guarantor}%"))
+    
+    if study_form:
+        query = query.filter(Course.study_form.ilike(f"%{study_form}%"))
+    
+    if study_type:
+        query = query.filter(Course.study_type.ilike(f"%{study_type}%"))
+    
+    if completion:
+        query = query.filter(Course.completion.ilike(f"%{completion}%"))
+    
+    courses = query.limit(limit).all()
+    return courses
+
 @app.get("/courses/{course_code}", response_model=CourseResponse)
 async def get_course_by_code(course_code: str, db: Session = Depends(get_db)):
     """Get a specific course by its code"""
@@ -137,9 +268,18 @@ async def search_courses(
     query = db.query(Course).filter(
         (Course.course_name.ilike(f"%{q}%")) |
         (Course.course_name_en.ilike(f"%{q}%")) |
+        (Course.course_name_en_short.ilike(f"%{q}%")) |
         (Course.goals.ilike(f"%{q}%")) |
+        (Course.goals_en.ilike(f"%{q}%")) |
         (Course.learning_outcomes.ilike(f"%{q}%")) |
-        (Course.prerequisites_text.ilike(f"%{q}%"))
+        (Course.learning_outcomes_en.ilike(f"%{q}%")) |
+        (Course.prerequisites_text.ilike(f"%{q}%")) |
+        (Course.prerequisites_text_en.ilike(f"%{q}%")) |
+        (Course.outline.ilike(f"%{q}%")) |
+        (Course.outline_en.ilike(f"%{q}%")) |
+        (Course.teachers.ilike(f"%{q}%")) |
+        (Course.guarantor.ilike(f"%{q}%")) |
+        (Course.notes.ilike(f"%{q}%"))
     )
     
     if faculty:
@@ -180,12 +320,39 @@ async def get_stats(db: Session = Depends(get_db)):
     avg_credits = db.query(Course.credits).filter(Course.credits.isnot(None)).all()
     avg_credits = sum(credits[0] for credits in avg_credits if credits[0]) / len(avg_credits) if avg_credits else 0
     
+    # New statistics from enhanced data
+    total_teachers = db.query(Course.teachers).distinct().filter(Course.teachers.isnot(None)).count()
+    total_guarantors = db.query(Course.guarantor).distinct().filter(Course.guarantor.isnot(None)).count()
+    
+    # Enrollment statistics
+    total_enrolled = db.query(Course.enrolled_count).filter(Course.enrolled_count.isnot(None)).all()
+    total_enrolled = sum(count[0] for count in total_enrolled if count[0]) if total_enrolled else 0
+    
+    total_successful = db.query(Course.successful_count).filter(Course.successful_count.isnot(None)).all()
+    total_successful = sum(count[0] for count in total_successful if count[0]) if total_successful else 0
+    
     return {
         "total_courses": total_courses,
         "total_faculties": total_faculties,
         "total_semesters": total_semesters,
-        "average_credits": round(avg_credits, 2)
+        "average_credits": round(avg_credits, 2),
+        "total_teachers": total_teachers,
+        "total_guarantors": total_guarantors,
+        "total_enrolled": total_enrolled,
+        "total_successful": total_successful
     }
+
+@app.get("/teachers")
+async def get_teachers(db: Session = Depends(get_db)):
+    """Get list of all teachers"""
+    teachers = db.query(Course.teachers).distinct().filter(Course.teachers.isnot(None)).all()
+    return [teacher[0] for teacher in teachers if teacher[0]]
+
+@app.get("/guarantors")
+async def get_guarantors(db: Session = Depends(get_db)):
+    """Get list of all course guarantors"""
+    guarantors = db.query(Course.guarantor).distinct().filter(Course.guarantor.isnot(None)).all()
+    return [guarantor[0] for guarantor in guarantors if guarantor[0]]
 
 if __name__ == "__main__":
     import uvicorn
