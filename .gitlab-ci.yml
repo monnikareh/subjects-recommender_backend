@@ -1,37 +1,13 @@
-name: CI/CD Pipeline
+stages:
+  - build
 
-on:
-  push:
-    branches: [ main, develop ]
-  pull_request:
-    branches: [ main, develop ]
-
-env:
-  PYTHON_VERSION: '3.11'
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python ${{ env.PYTHON_VERSION }}
-        uses: actions/setup-python@v4
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-
-      - name: Install build dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install build wheel setuptools
-
-      - name: Build package
-        run: |
-          python -m build
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v3
-        with:
-          name: dist
-          path: dist/
+build-job:
+  stage: build
+  image: python:3.11
+  script:
+    - pip install --upgrade pip
+    - pip install build wheel setuptools
+    - python -m build
+  artifacts:
+    paths:
+      - dist/
