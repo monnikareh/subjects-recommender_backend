@@ -4,7 +4,7 @@
 ]>
 
 <TELO>
-<FAKULTA>1433</FAKULTA>
+<FAKULTA>fss</FAKULTA>
 <OBDOBI>&podzim;,&jaro;</OBDOBI>
 <PREDM_PAR VYPSANE="ANO"/>
 
