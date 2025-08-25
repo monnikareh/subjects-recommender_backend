@@ -1,8 +1,6 @@
 import os
 import re
-import json
 from app.db.models import Course
-from app.db.database import SessionLocal
 from pathlib import Path
 
 
@@ -40,15 +38,12 @@ def parse_courses():
     
     all_courses = []
     
-    # Process each faculty file
     for faculty_name, xml_file in faculty_files.items():
         print(f"Parsing faculty {faculty_name} from file: {xml_file.name}")
         
-        # Read the file content
         with open(xml_file, 'r', encoding='utf-8') as f:
             content = f.read()
         
-        # The new format has JSON-like objects separated by <BR> tags
         # Each course starts with { <BR and ends with }, <BR>
         course_pattern = r'\{ <BR>(.*?)}, <BR>'
         course_matches = re.findall(course_pattern, content, re.DOTALL)
@@ -59,7 +54,7 @@ def parse_courses():
         
         print(f"Found {len(course_matches)} course objects in faculty {faculty_name}")
         
-        # Field mapping from prezentator fields to our model fields
+        # Field mapping from prezentator fields to my model fields
         field_mapping = {
             'F_PREDM_KOD': 'course_code',
             'F_PREDM_KOD_BEZ_FAK': 'course_code_without_faculty',
@@ -246,41 +241,4 @@ def parse_courses():
     
     print(f"Total courses parsed from all faculties: {len(all_courses)}")
     return all_courses
-
-
-def save_courses_to_database(courses):
-    """Save parsed courses to the database"""
-    db = SessionLocal()
-    try:
-        # Clear existing courses
-        db.query(Course).delete()
-        
-        # Add new courses
-        for course in courses:
-            db.add(course)
-        
-        db.commit()
-        print(f"Successfully saved {len(courses)} courses to database")
-    except Exception as e:
-        print(f"Error saving courses to database: {e}")
-        db.rollback()
-    finally:
-        db.close()
-
-
-if __name__ == "__main__":
-    courses = parse_courses()
-    print(f"Parsed {len(courses)} courses")
-    
-    # Save to database
-    save_courses_to_database(courses)
-    
-    # Print first 3 courses as examples
-    for idx, course in enumerate(courses[:3], 1):
-        print(f"\nCourse #{idx}:")
-        for attr, value in vars(course).items():
-            if attr.startswith('_sa_'):
-                continue
-            print(f"  {attr}: {value}")
-        print('-' * 40)
 

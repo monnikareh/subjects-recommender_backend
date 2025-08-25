@@ -137,5 +137,3 @@ def generate_subjects_info_faculty(faculty):
 
     shutil.move(os.path.join(download_dir, downloaded_file), dest_path)
     logger.info(f"Moved downloaded file for {faculty} to: {dest_path}")
-
-generate_subjects_info_faculty('ff')
