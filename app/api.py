@@ -7,6 +7,9 @@ from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 import atexit
+import os
+import time
+from pathlib import Path
 
 
 from app.logging import logger
@@ -171,12 +174,63 @@ def update_subjects_job():
     except Exception as e:
         logger.error(f"Scheduled update-subjects job failed: {e}")
 
-# Schedule the job to run daily at 4 AM
+def cleanup_outputs_job():
+    """Scheduled job to clean old files from outputs folder"""
+    try:
+        logger.info("Starting scheduled cleanup job for outputs folder")
+        
+        # Path to outputs folder
+        outputs_path = Path("app/subjects_update/subject_generator/prezentator_outputs")
+        
+        if not outputs_path.exists():
+            logger.warning("Outputs folder does not exist, skipping cleanup")
+            return
+        
+        # Calculate cutoff time (30 days ago)
+        cutoff_time = time.time() - (30 * 24 * 60 * 60)  # 30 days in seconds
+        
+        total_files_removed = 0
+        total_size_freed = 0
+        
+        # Walk through all subdirectories
+        for root, dirs, files in os.walk(outputs_path):
+            for file in files:
+                file_path = Path(root) / file
+                try:
+                    # Get file modification time
+                    file_mtime = file_path.stat().st_mtime
+                    
+                    # If file is older than cutoff time, remove it
+                    if file_mtime < cutoff_time:
+                        file_size = file_path.stat().st_size
+                        file_path.unlink()  # Remove the file
+                        total_files_removed += 1
+                        total_size_freed += file_size
+                        logger.debug(f"Removed old file: {file_path}")
+                        
+                except (OSError, PermissionError) as e:
+                    logger.warning(f"Could not remove file {file_path}: {e}")
+        
+        logger.info(f"Cleanup completed: removed {total_files_removed} files, freed {total_size_freed / (1024*1024):.2f} MB")
+        
+    except Exception as e:
+        logger.error(f"Scheduled cleanup job failed: {e}")
+
+# Schedule the update-subjects job to run daily at 4 AM
 scheduler.add_job(
     func=update_subjects_job,
     trigger=CronTrigger(hour=4, minute=0),
     id="update_subjects_daily",
     name="Update subjects data daily at 4 AM",
+    replace_existing=True
+)
+
+# Schedule the cleanup job to run weekly on Sunday at 2 AM
+scheduler.add_job(
+    func=cleanup_outputs_job,
+    trigger=CronTrigger(day_of_week="sun", hour=2, minute=0),
+    id="cleanup_outputs_weekly",
+    name="Clean old files from outputs folder weekly on Sunday at 2 AM",
     replace_existing=True
 )
 atexit.register(lambda: scheduler.shutdown())
@@ -226,6 +280,16 @@ async def trigger_update_manually():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to trigger update job: {str(e)}")
 
+@app.post("/scheduler/trigger-cleanup")
+async def trigger_cleanup_manually():
+    """Manually trigger the cleanup job for outputs folder"""
+    try:
+        # Run the job immediately
+        cleanup_outputs_job()
+        return {"message": "Cleanup job triggered successfully", "status": "running"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to trigger cleanup job: {str(e)}")
+
 @app.get("/")
 async def root():
     """Root endpoint with API information"""
@@ -242,7 +306,8 @@ async def root():
             "guarantors": "/guarantors",
             "course_by_code": "/courses/{course_code}",
             "scheduler_status": "/scheduler/status",
-            "trigger_update": "/scheduler/trigger-update"
+            "trigger_update": "/scheduler/trigger-update",
+            "trigger_cleanup": "/scheduler/trigger-cleanup"
         }
     }
 
