@@ -1,7 +1,8 @@
 import os
 import re
-from app.db.models import Course
 from pathlib import Path
+
+from app.subjects_update.db.models import Course
 
 
 def latest_xml_files_by_faculty():

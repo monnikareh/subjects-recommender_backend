@@ -2,10 +2,18 @@ from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from typing import List, Optional
+from contextlib import asynccontextmanager
 from pydantic import BaseModel
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+import atexit
 
-from app.db.database import SessionLocal
-from app.db.models import Course
+
+from app.logging import logger
+from app.subjects_update.db.database import SessionLocal
+from app.subjects_update.db.models import Course
+from app.subjects_update.update_subjects import update_subjects
+
 
 # Pydantic models for API responses
 class CourseResponse(BaseModel):
@@ -128,12 +136,50 @@ class CourseSearch(BaseModel):
     min_credits: Optional[int] = None
     max_credits: Optional[int] = None
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Lifespan context manager for startup and shutdown events"""
+    # Startup
+    if not scheduler.running:
+        scheduler.start()
+        logger.info("Scheduler started successfully")
+    
+    yield
+    
+    # Shutdown
+    if scheduler.running:
+        scheduler.shutdown()
+        logger.info("Scheduler shut down successfully")
+
 # FastAPI app instance
 app = FastAPI(
     title="Subjects Recommender API",
     description="API for managing and searching university courses",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
+
+# Initialize scheduler
+scheduler = BackgroundScheduler()
+
+def update_subjects_job():
+    """Scheduled job to update subjects data"""
+    try:
+        logger.info("Starting scheduled update-subjects job")
+        update_subjects()
+        logger.info("Scheduled update-subjects job completed successfully")
+    except Exception as e:
+        logger.error(f"Scheduled update-subjects job failed: {e}")
+
+# Schedule the job to run daily at 4 AM
+scheduler.add_job(
+    func=update_subjects_job,
+    trigger=CronTrigger(hour=4, minute=0),
+    id="update_subjects_daily",
+    name="Update subjects data daily at 4 AM",
+    replace_existing=True
+)
+atexit.register(lambda: scheduler.shutdown())
 
 # CORS middleware
 app.add_middleware(
@@ -152,6 +198,34 @@ def get_db():
     finally:
         db.close()
 
+@app.get("/scheduler/status")
+async def get_scheduler_status():
+    """Get scheduler status and job information"""
+    jobs = []
+    for job in scheduler.get_jobs():
+        jobs.append({
+            "id": job.id,
+            "name": job.name,
+            "next_run_time": str(job.next_run_time),
+            "trigger": str(job.trigger)
+        })
+    
+    return {
+        "scheduler_running": scheduler.running,
+        "total_jobs": len(jobs),
+        "jobs": jobs
+    }
+
+@app.post("/scheduler/trigger-update")
+async def trigger_update_manually():
+    """Manually trigger the update-subjects job"""
+    try:
+        # Run the job immediately
+        update_subjects_job()
+        return {"message": "Update job triggered successfully", "status": "running"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to trigger update job: {str(e)}")
+
 @app.get("/")
 async def root():
     """Root endpoint with API information"""
@@ -166,7 +240,9 @@ async def root():
             "semesters": "/semesters",
             "teachers": "/teachers",
             "guarantors": "/guarantors",
-            "course_by_code": "/courses/{course_code}"
+            "course_by_code": "/courses/{course_code}",
+            "scheduler_status": "/scheduler/status",
+            "trigger_update": "/scheduler/trigger-update"
         }
     }
 

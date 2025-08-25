@@ -7,3 +7,4 @@ SQLAlchemy~=2.0.41
 selenium~=4.34.2
 python-dotenv~=1.1.1
 psycopg2-binary~=2.9.9
+APScheduler~=3.10.4

@@ -1,15 +1,9 @@
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
-from app.db.config import DATABASE_URL
-from app.db.data_processor import parse_courses
-import logging
-
-from app.db.models import Course
-
-# Set up logging
-logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger(__name__)
+from app.logging import logger
+from app.subjects_update.db.config import DATABASE_URL
+from app.subjects_update.db.models import Base, Course
 
 # PostgreSQL-only configuration
 engine = create_engine(
@@ -28,7 +22,6 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 def create_tables():
     """Create all tables in the database"""
     try:
-        from app.db.models import Base
         Base.metadata.create_all(bind=engine)
         logger.info("Database tables created successfully")
         return True
@@ -68,25 +61,3 @@ def test_connection():
     except SQLAlchemyError as e:
         logger.error(f"Database connection failed: {e}")
         return False
-
-# For direct script execution (not needed for FastAPI)
-if __name__ == "__main__":
-    # Test connection first
-    if not test_connection():
-        logger.error("Cannot proceed without database connection")
-        exit(1)
-    
-    # Create tables
-    if not create_tables():
-        logger.error("Cannot proceed without creating tables")
-        exit(1)
-
-    # Parse courses and insert into database
-    logger.info("Starting to parse courses...")
-    courses = parse_courses()
-    
-    if courses:
-        logger.info(f"Parsed {len(courses)} courses, saving to database...")
-        save_courses_to_database(courses)
-    else:
-        logger.warning("No courses parsed, database will remain empty")

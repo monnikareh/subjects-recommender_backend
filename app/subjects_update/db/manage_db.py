@@ -5,23 +5,16 @@ Database Management Script for Subjects Recommender
 This script provides common database management operations.
 """
 
-import os
 import sys
-import logging
 from pathlib import Path
+
+from app.logging import logger
+from app.subjects_update.db.database import test_connection, SessionLocal
+from app.subjects_update.db.models import Course
 
 # Add the app directory to Python path
 sys.path.insert(0, str(Path(__file__).parent / "app"))
 
-from app.db.database import test_connection, SessionLocal
-from app.db.models import Course
-
-# Set up logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 def check_database_status():
     """Check database connection and basic stats"""

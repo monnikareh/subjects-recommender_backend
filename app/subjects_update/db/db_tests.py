@@ -5,24 +5,18 @@ Setup Verification Script for Subjects Recommender
 This script verifies that all components of the database setup are working correctly.
 """
 
-import os
 import sys
-import logging
 from pathlib import Path
+
+from app.logging import logger
+from app.subjects_update.db.models import Course
 
 # Add the app directory to Python path
 sys.path.insert(0, str(Path(__file__).parent / "app"))
 
-from app.db.database import test_connection, create_tables, SessionLocal
-from app.db.models import Course
+from app.subjects_update.db.database import test_connection, create_tables, SessionLocal
 from app.api import app
 
-# Set up logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 def check_database_connection():
     """Check if database connection is working"""
