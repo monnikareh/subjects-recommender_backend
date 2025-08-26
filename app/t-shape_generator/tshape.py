@@ -52,9 +52,14 @@ def extract_study_field(text):
     return match.group(1).strip() if match else "Unknown"
 
 def extract_subjects(text):
-    names = re.findall(r'\b[A-Z]+\d{2,}[A-Za-z0-9\s-]+', text)
-    subjects = re.findall(r'(?<=Course objectives).*?(?=Syllabus)', text, re.DOTALL)
-    credits_raw = re.findall(r'Number of credits:\s*(\d+)\s*credit', text, re.IGNORECASE)
+    marker = "Form of study"
+    if marker in text:
+        text = text.split(marker, 1)[1]
+    lines = [line.strip() for line in text.split("\n") if not line.strip().startswith("•")]
+    clean_text = "\n".join(lines)
+    names = re.findall(r'\b[A-Z]+\d{2,}[A-Za-z0-9\s-]+', clean_text)
+    subjects = re.findall(r'(?<=Course objectives).*?(?=Syllabus)', clean_text, re.DOTALL)
+    credits_raw = re.findall(r'Number of credits:\s*(\d+)\s*credit', clean_text, re.IGNORECASE)
 
     min_length = min(len(names), len(subjects), len(credits_raw))
     names = names[:min_length]
