@@ -1,5 +1,5 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, Boolean, Float
+    Column, Integer, String, Text, Boolean, Float, UniqueConstraint
 )
 from sqlalchemy.orm import declarative_base
 
@@ -11,54 +11,54 @@ class Course(Base):
     id = Column(Integer, primary_key=True)
     
     # Basic course information
-    course_code = Column(String(20), unique=True, nullable=False)  # F_PREDM_KOD
+    course_code = Column(String(20), nullable=False)  # F_PREDM_KOD
     course_code_without_faculty = Column(String(20))  # F_PREDM_KOD_BEZ_FAK
-    faculty = Column(String(50))  # F_PREDM_FAKULTA
+    faculty = Column(Text)  # F_PREDM_FAKULTA - Changed to Text since it can be long
     course_name = Column(String(255), nullable=False)  # F_PREDM_NAZEV
     course_name_en = Column(String(255))  # F_PREDM_NAZEV_ANGL
     course_name_en_short = Column(String(255))  # F_PREDM_NAZEV_ANGL_KR
-    teaching_language = Column(String(50))  # F_PREDM_VYUC_JAZYK
-    semester = Column(String(50))  # F_PREDM_OBDOBI
+    teaching_language = Column(Text)  # F_PREDM_VYUC_JAZYK - Changed to Text since it can be long
+    semester = Column(Text)  # F_PREDM_OBDOBI - Changed to Text since it can be long
     credits = Column(Integer)  # F_PREDM_KREDITY
     credits_count = Column(Integer)  # F_PREDM_KREDITY_POCET
-    credits_study = Column(String(50))  # F_PREDM_KREDITY_STUD
-    completion = Column(String(50))  # F_PREDM_UKONCENI
+    credits_study = Column(Text)  # F_PREDM_KREDITY_STUD - Changed to Text since it can be long
+    completion = Column(Text)  # F_PREDM_UKONCENI - Changed to Text since it can be long
     
     # Course management
-    guarantor = Column(String(100))  # F_PREDM_GARANT
-    guarantor_department = Column(String(100))  # F_PREDM_GARANTNI_ODDELENI
-    faculty_inclusion = Column(String(50))  # F_PREDM_ZARAZENI_NA_FAK
-    supplier_workplace = Column(String(100))  # F_PREDM_DODAVATELSKE_PRACOVISTE
-    contact_person = Column(String(100))  # F_PREDM_KONTAKTNI_OSOBA
+    guarantor = Column(Text)  # F_PREDM_GARANT - Changed to Text since it can be long
+    guarantor_department = Column(Text)  # F_PREDM_GARANTNI_ODDELENI - Changed to Text since it can be long
+    faculty_inclusion = Column(Text)  # F_PREDM_ZARAZENI_NA_FAK - Changed to Text since it can be long
+    supplier_workplace = Column(Text)  # F_PREDM_DODAVATELSKE_PRACOVISTE - Changed to Text since it can be long
+    contact_person = Column(Text)  # F_PREDM_KONTAKTNI_OSOBA - Changed to Text since it can be long
     teachers = Column(Text)  # F_PREDM_UCITELE
     teacher_info = Column(Text)  # F_PREDM_INFOUCITELE
-    semester_count = Column(String(50))  # F_PREDM_SEMSKPOCET
+    semester_count = Column(Text)  # F_PREDM_SEMSKPOCET - Changed to Text since it can be long
     
     # Prerequisites and requirements
     prerequisites = Column(Text)  # F_PREDM_PREDPOKLADY
     prerequisites_text = Column(Text)  # F_PREDM_TEXTPREDPOKLADY
     prerequisites_text_en = Column(Text)  # F_PREDM_TEXTPREDPOKLADY_ANGL
-    max_limit = Column(String(50))  # F_PREDM_LIMITMAX
+    max_limit = Column(Text)  # F_PREDM_LIMITMAX - Changed to Text since it can be long
     max_limit_notes = Column(Text)  # F_PREDM_LIMITMAX_POZN
     
     # Study information
     fields_of_study = Column(Text)  # F_PREDM_OBORY
-    study_form = Column(String(50))  # F_PREDM_FORMA_STUDIA
-    study_type = Column(String(50))  # F_PREDM_TYP_STUDIA
+    study_form = Column(String(200))  # F_PREDM_FORMA_STUDIA
+    study_type = Column(String(200))  # F_PREDM_TYP_STUDIA
     
     # Course scope and schedule
-    scope_1 = Column(String(50))  # F_PREDM_ROZSAH
-    scope = Column(String(50))  # F_PREDM_ROZSAHY
-    schedule = Column(String(50))  # F_PREDM_VYUKAPROBIHA
+    scope_1 = Column(Text)  # F_PREDM_ROZSAH - Changed to Text since it can be long
+    scope = Column(Text)  # F_PREDM_ROZSAHY - Changed to Text since it can be long
+    schedule = Column(Text)  # F_PREDM_VYUKAPROBIHA - Changed to Text since it can be long
     schedule_notes = Column(Text)  # F_PREDM_VYUKAPROBIHA_POZN
-    is_listed = Column(String(50))  # F_PREDM_VYPISUJESE
-    is_offered = Column(String(10))  # F_PREDM_VYPSAN
+    is_listed = Column(Text)  # F_PREDM_VYPISUJESE - Changed to Text since it can be long
+    is_offered = Column(String(50))  # F_PREDM_VYPSAN
     schedule_details = Column(Text)  # F_PREDM_ROZVRH
-    availability = Column(String(50))  # F_PREDM_DOSTUPNOST
+    availability = Column(Text)  # F_PREDM_DOSTUPNOST - Changed to Text since it can be long
     
     # Course attributes and goals
     attributes = Column(Text)  # F_PREDM_ATRIBUTY
-    attribute_abbreviation = Column(String(50))  # F_PREDM_HODNATR
+    attribute_abbreviation = Column(Text)  # F_PREDM_HODNATR - Changed to Text since it can be long
     goals = Column(Text)  # F_PREDM_CILEPREDMETU
     goals_en = Column(Text)  # F_PREDM_CILEPREDMETU_ANGL
     outline = Column(Text)  # F_PREDM_OSNOVA
@@ -73,8 +73,8 @@ class Course(Base):
     learning_outcomes_en = Column(Text)  # F_PREDM_VYSTUPYZUCENI_ANGL
     
     # Additional information
-    syllabus = Column(String(50))  # F_PREDM_SYLLIT
-    offer_outside_fields = Column(String(10))  # F_PREDM_NABIZETMIMOOBORY
+    syllabus = Column(Text)  # F_PREDM_SYLLIT - Changed to Text since it can contain long content
+    offer_outside_fields = Column(String(50))  # F_PREDM_NABIZETMIMOOBORY
     notes = Column(Text)  # F_PREDM_POZN
     follow_up = Column(Text)  # F_PREDM_NAVAZUJICI
     
@@ -116,5 +116,10 @@ class Course(Base):
     co_successful = Column(Integer)  # F_PREDM_POCET_USP_CO
     
     # Additional metadata
-    survey_cancelled = Column(String(10))  # F_PREDM_ANKETA_VYRAZEN
-    gender_publication = Column(String(10))  # F_PREDM_ZVEREJNENI_POHLAVI
+    survey_cancelled = Column(String(50))  # F_PREDM_ANKETA_VYRAZEN
+    gender_publication = Column(String(50))  # F_PREDM_ZVEREJNENI_POHLAVI
+    
+    # Define unique constraint for course_code + faculty + semester combination
+    __table_args__ = (
+        UniqueConstraint('course_code', 'faculty', 'semester', name='uq_course_faculty_semester'),
+    )

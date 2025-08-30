@@ -152,7 +152,8 @@ def parse_courses():
                 data = {}
                 
                 # Extract field-value pairs using regex
-                field_pattern = r'"([^"]+)":\s*"""\s*([^"]*)\s*"""'
+                # Updated pattern to handle multiline text and quoted content properly
+                field_pattern = r'"([^"]+)":\s*"""\s*(.*?)\s*"""'
                 field_matches = re.findall(field_pattern, course_content, re.DOTALL)
                 
                 for field_name, field_value in field_matches:
@@ -241,5 +242,34 @@ def parse_courses():
         all_courses.extend(faculty_courses)
     
     print(f"Total courses parsed from all faculties: {len(all_courses)}")
-    return all_courses
+    
+    # Check for duplicate courses in the parsed data
+    # New unique key: (course_code, faculty, semester) to allow same course in different semesters
+    course_keys = [(course.course_code, course.faculty, course.semester) for course in all_courses]
+    unique_keys = set(course_keys)
+    duplicate_keys = [key for key in course_keys if course_keys.count(key) > 1]
+    
+    if duplicate_keys:
+        print(f"WARNING: Found {len(duplicate_keys)} duplicate course entries:")
+        for key in set(duplicate_keys):
+            count = course_keys.count(key)
+            print(f"  {key[0]} ({key[1]}) - {key[2]}: {count} occurrences")
+    
+    print(f"Unique course keys: {len(unique_keys)}")
+    
+    # Deduplicate courses - keep only the first occurrence of each unique course
+    print("Deduplicating courses...")
+    seen_keys = set()
+    deduplicated_courses = []
+    
+    for course in all_courses:
+        key = (course.course_code, course.faculty, course.semester)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            deduplicated_courses.append(course)
+        else:
+            print(f"  Skipping duplicate: {course.course_code} ({course.faculty}) - {course.semester}")
+    
+    print(f"After deduplication: {len(deduplicated_courses)} courses")
+    return deduplicated_courses
 

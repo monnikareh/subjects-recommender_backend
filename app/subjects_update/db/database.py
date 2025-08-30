@@ -22,6 +22,11 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 def create_tables():
     """Create all tables in the database"""
     try:
+        # Drop existing tables first to handle schema changes
+        Base.metadata.drop_all(bind=engine)
+        logger.info("Dropped existing tables")
+        
+        # Create new tables with updated schema
         Base.metadata.create_all(bind=engine)
         logger.info("Database tables created successfully")
         return True
@@ -31,13 +36,16 @@ def create_tables():
 
 
 def save_courses_to_database(courses):
-    """Save parsed courses to the database"""
+    """Save parsed courses to the database by clearing existing data first"""
     db = SessionLocal()
     try:
-        # Clear existing courses
+        # Clear all existing courses first
+        print("Clearing existing courses from database...")
         db.query(Course).delete()
-
-        # Add new courses
+        db.commit()
+        
+        # Now insert all new courses
+        print(f"Inserting {len(courses)} new courses...")
         for course in courses:
             db.add(course)
 
@@ -46,6 +54,7 @@ def save_courses_to_database(courses):
     except Exception as e:
         print(f"Error saving courses to database: {e}")
         db.rollback()
+        raise
     finally:
         db.close()
 
