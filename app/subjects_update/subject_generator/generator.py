@@ -3,47 +3,42 @@ import shutil
 import time
 from pathlib import Path
 
+import requests
 from dotenv import load_dotenv
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.webdriver.support.wait import WebDriverWait
 
 from app.logging import logger
 
-# --- Load credentials ---
 load_dotenv()
-USERNAME = os.getenv("IS_MUNI_USERNAME")
-PASSWORD = os.getenv("IS_MUNI_PASSWORD")
+ISCREDS_COOKIE = os.getenv("ISCREDS_COOKIE")
+ISSESSION_ISCREDS_COOKIE = os.getenv("ISSESSION_ISCREDS_COOKIE")
 download_dir = os.path.join(Path.home(), 'Downloads')
 
 # --- Faculties ---
 faculties = ["lf", "ff", "prf", "fss", "přf", "fi", "pdf", "esf"]
 
-# --- Chrome setup ---
-options = Options()
-options.add_argument("--headless")
-options.add_argument("--disable-gpu")
-options.add_argument("--no-sandbox")
-options.add_experimental_option("prefs", {
-    "download.default_directory": download_dir,
-    "download.prompt_for_download": False,
-    "download.directory_upgrade": True,
-    "safebrowsing.enabled": True,
-})
+# --- HTTP session setup ---
+session = requests.Session()
 
-service = Service(timeout=600)  # wait up to 10 minutes
-driver = webdriver.Chrome(service=service, options=options)
+# Set up cookies for authentication
+cookies = {
+    '__Host-iscreds': ISCREDS_COOKIE,
+    '__Host-issession-iscreds': ISSESSION_ISCREDS_COOKIE
+}
+
+# Headers for requests
+headers = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
+    "Referer": "https://is.muni.cz/auth/prezentator/",
+    "Origin": "https://is.muni.cz",
+}
 
 def generate_subjects_info_all_faculties():
     try:
         for faculty in faculties:
             generate_subjects_info_faculty(faculty)
     finally:
-        driver.quit()
+        session.close()
 
 def generate_subjects_info_faculty(faculty):
     base_dir = os.path.dirname(__file__)
@@ -53,81 +48,57 @@ def generate_subjects_info_faculty(faculty):
         logger.warning(f"Input file for {faculty} not found: {input_file}")
         return
 
-    driver.get("https://is.muni.cz/auth/prezentator/")
+    url = 'https://is.muni.cz/auth/prezentator/'
 
-    # --- Login if needed ---
-    if "prezentator" not in driver.current_url:
-        try:
-            WebDriverWait(driver, 10).until(
-                EC.presence_of_element_located((By.NAME, "credential_0"))
-            )
-            driver.find_element(By.NAME, "credential_0").send_keys(USERNAME)
-            driver.find_element(By.NAME, "credential_1").send_keys(PASSWORD + Keys.RETURN)
-            WebDriverWait(driver, 10).until(
-                lambda d: "prezentator" in d.current_url or "auth" not in d.current_url
-            )
-        except Exception:
-            logger.error(f"Login failed for faculty {faculty}. Current URL: {driver.current_url}")
+    try:
+        data = {
+            "keyfile2": "",  # empty field for file URL
+            "soubor": "a",   # "Výstup do souboru" (file output)
+            "typ": "xml",    # "Výstup v XML" (XML output)
+            "kodovani": "utf-8",  # "Kódování UTF-8" (UTF-8 encoding)
+            "vlozit": "Zpracovat předlohu",  # submit button
+        }
+
+        files = {}
+        with open(input_file, "rb") as f:
+            file_content = f.read()
+        files["keyfile"] = (f"prezentator-input_{faculty}.txt", file_content, "text/plain")
+
+        # Send POST request
+        logger.info(f"Submitting form for faculty {faculty}...")
+        logger.info(f"Form data: {data}")
+        logger.info(f"Cookies: {cookies}")
+        response = session.post(url, headers=headers, cookies=cookies, data=data, files=files)
+        
+        if response.status_code != 200:
+            logger.error(f"Request failed for faculty {faculty}. Status code: {response.status_code}")
             return
 
-    # --- Upload input file ---
-    upload_input = WebDriverWait(driver, 10).until(
-        EC.presence_of_element_located((By.NAME, "keyfile"))
-    )
-    upload_input.send_keys(input_file)
+        logger.info(f"Form submitted successfully for faculty {faculty}. Status code: {response.status_code}")
+        logger.info(f"Response content type: {response.headers.get('content-type', 'unknown')}")
+        logger.info(f"Response length: {len(response.text)} characters")
+        
+        # Check if we got HTML instead of XML (indicates form submission failed)
+        if response.text.strip().startswith('<!DOCTYPE html>'):
+            logger.error(f"Received HTML response instead of XML for faculty {faculty}. This indicates form submission failed.")
+            logger.error(f"Response preview: {response.text[:500]}...")
+            return
 
-    # --- Select options ---
-    options_mapping = {
-        "soubor": ("input[name='soubor'][value='a']", "Výstup do souboru"),
-        "typ": ("input[name='typ'][value='xml']", "Výstup v XML"),
-        "kodovani": ("input[name='kodovani'][value='utf-8']", "Kódování UTF-8")
-    }
+        # Save the response content to a file
+        dest_folder = os.path.join(base_dir, "prezentator_outputs", faculty)
+        os.makedirs(dest_folder, exist_ok=True)
+        
+        timestamp = time.strftime("%Y%m%d-%H%M%S")
+        new_filename = f"prezentator-output-{timestamp}.xml"
+        dest_path = os.path.join(dest_folder, new_filename)
 
-    for name, (selector, desc) in options_mapping.items():
-        radio = WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located((By.CSS_SELECTOR, selector))
-        )
-        if not radio.is_selected():
-            try:
-                radio.click()
-            except Exception:
-                driver.execute_script("arguments[0].click();", radio)
-        logger.info(f"Selected: {desc}")
+        with open(dest_path, 'w', encoding='utf-8') as f:
+            f.write(response.text)
+        
+        logger.info(f"Saved response for {faculty} to: {dest_path}")
 
-    # --- Submit form ---
-    driver.find_element(By.NAME, "vlozit").click()
-    logger.info(f"Form submitted for faculty {faculty}. Waiting for download...")
-
-    # --- Wait for download ---
-    timeout = 600
-    poll_interval = 1
-    elapsed = 0
-    before_files = set(os.listdir(download_dir))
-    downloaded_file = None
-
-    while elapsed < timeout:
-        time.sleep(poll_interval)
-        after_files = set(os.listdir(download_dir))
-        new_files = after_files - before_files
-        new_files = {f for f in new_files if not f.endswith(".crdownload")}
-        xml_files = [f for f in new_files if f.lower().endswith(".xml")]
-
-        if xml_files:
-            downloaded_file = xml_files[0]
-            logger.info(f"File downloaded for {faculty}: {downloaded_file}")
-            break
-
-        elapsed += poll_interval
-
-    if not downloaded_file:
-        logger.error(f"Timeout: XML file not downloaded for {faculty}")
+    except Exception as e:
+        logger.error(f"Error processing faculty {faculty}: {e}")
         return
 
-    # --- Move to faculty-specific folder ---
-    dest_folder = os.path.join(base_dir, "prezentator_outputs", faculty)
-    timestamp = time.strftime("%Y%m%d-%H%M%S")
-    new_filename = f"prezentator-output-{timestamp}.xml"
-    dest_path = os.path.join(dest_folder, new_filename)
-
-    shutil.move(os.path.join(download_dir, downloaded_file), dest_path)
-    logger.info(f"Moved downloaded file for {faculty} to: {dest_path}")
+generate_subjects_info_faculty('pdf')
