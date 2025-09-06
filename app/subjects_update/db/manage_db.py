@@ -8,7 +8,7 @@ This script provides common database management operations.
 import sys
 from pathlib import Path
 
-from app.logging import logger
+from app.logger_definition import logger
 from app.subjects_update.db.database import test_connection, SessionLocal
 from app.subjects_update.db.models import Course
 
