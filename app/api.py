@@ -145,7 +145,7 @@ async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events"""
     # Startup
     if not scheduler.running:
-        scheduler.start()
+        # scheduler.start()
         logger.info("Scheduler started successfully")
     
     yield

@@ -572,7 +572,7 @@ def main():
 
     logger.info("=== Database-Integrated BERTopic Categorization Demo ===")
 
-    courses = get_courses_from_database('FI')
+    courses = get_courses_from_database('LF')
     if not courses:
         logger.error("No courses found in database")
         return
@@ -608,10 +608,12 @@ def main():
 
         if not result1.empty:
             result1[selected_cols].to_csv("results_pure.csv", index=False)
+            categorizer1.add_categories_to_database(result1)
             logger.info("✓ Pure BERTopic results saved to results_pure.csv")
     except Exception as e:
         logger.error(f"Example 1 failed: {e}")
 
+'''
     # -------------------------
     # Example 2: Guided BERTopic
     # -------------------------
@@ -696,7 +698,7 @@ def main():
         print(f"\n📈 Average topic confidence (guided): {avg_confidence:.3f}")
         print(f"📚 Total courses categorized (guided): {len(result2)}")
         print(f"🏷️  Categories found (guided): {result2['Category'].nunique()}")
-
+'''
 
 if __name__ == "__main__":
     main()

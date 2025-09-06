@@ -100,5 +100,3 @@ def generate_subjects_info_faculty(faculty):
     except Exception as e:
         logger.error(f"Error processing faculty {faculty}: {e}")
         return
-
-generate_subjects_info_faculty('fi')

@@ -217,7 +217,7 @@ def parse_courses():
                 for key, value in data.items():
                     if hasattr(Course, key):
                         course_data[key] = value
-                course_data['Category'] = ''
+                course_data['category'] = ''
                 
                 # Ensure required fields are present
                 if 'course_code' not in course_data or not course_data['course_code']:

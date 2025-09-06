@@ -108,13 +108,13 @@ def find_course_in_database(course_name: str, database_courses: List[Course]) ->
     Returns:
         Matching Course object or None if not found
     """
-    # Extract course code from the name (e.g., "IA011" from "IA011 Introduction to Algorithms")
-    course_code_match = re.search(r'^([A-Z]+\d+)', course_name.strip())
+    # Extract course code from the name (e.g., "IA011" or "TI9006a" from "IA011 Introduction to Algorithms")
+    course_code_match = re.search(r'^([A-Z]+\d+[A-Za-z]*)', course_name.strip())
     if not course_code_match:
         return None
     
     course_code = course_code_match.group(1)
-    
+
     # Try exact match first
     for course in database_courses:
         if course.course_code == course_code:
@@ -159,7 +159,7 @@ def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[C
             categories.append("Uncategorized")
             unmatched_subjects.append(subject_name)
             logger.debug(f"No match found for '{subject_name}'")
-    
+
     df['Category'] = categories
     df['Matched_Course_Code'] = [matched_courses[i] if i < len(matched_courses) else None for i in range(len(df))]
     
@@ -432,7 +432,7 @@ if __name__ == "__main__":
         pdf_path = "sylaby_abs_predmetu_mjmeuvtt.pdf"
         
         if os.path.exists(pdf_path):
-            results = analyze_syllabus_database(pdf_path, faculty_filter='FI')
+            results = analyze_syllabus_database(pdf_path)
             print("\n" + "="*60)
             print("DATABASE-BASED T-SHAPE ANALYSIS RESULTS")
             print("="*60)
