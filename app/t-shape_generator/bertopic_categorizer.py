@@ -586,314 +586,135 @@ class BERTopicCategorizer:
             logger.error(f"Failed to load model: {e}")
             self.topic_model = None
 
-
 def main():
     """Main function demonstrating database-integrated BERTopic categorization."""
 
     logger.info("=== Database-Integrated BERTopic Categorization Demo ===")
 
-    # Example 1: Pure BERTopic with database data
-    logger.info("\n" + "=" * 60)
-    logger.info("EXAMPLE 1: Pure BERTopic - Automatic Topic Discovery from Database")
-    logger.info("=" * 60)
-
     courses = get_courses_from_database('FI')
-    # Convert to DataFrame
-    data = []
-    for course in courses:
-        data.append({
-            'course_code': course.course_code,
-            'course_name_en': course.course_name_en or course.course_name,
-            'goals_en': course.goals_en or '',
-            'outline_en': course.outline_en or '',
-            'learning_outcomes_en': course.learning_outcomes_en or '',
-        })
+    if not courses:
+        logger.error("No courses found in database")
+        return
 
-    courses_df = pd.DataFrame(data)
+    # Convert to DataFrame for inspection
+    courses_df = pd.DataFrame([
+        {
+            'course_code': c.course_code,
+            'course_name_en': c.course_name_en or c.course_name,
+            'goals_en': c.goals_en or '',
+            'outline_en': c.outline_en or '',
+            'learning_outcomes_en': c.learning_outcomes_en or '',
+        }
+        for c in courses
+    ])
 
+    # -------------------------
+    # Example 1: Pure BERTopic
+    # -------------------------
+    logger.info("\n" + "=" * 60)
+    logger.info("EXAMPLE 1: Pure BERTopic - Automatic Topic Discovery")
+    logger.info("=" * 60)
+    selected_cols = ["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]
+
+    result1 = pd.DataFrame()
     try:
-        # Initialize categorizer
         categorizer1 = BERTopicCategorizer(
             embedding_model="all-MiniLM-L6-v2",
             min_topic_size=3,
             use_predefined=False
         )
-
         result1 = categorizer1.categorize_courses(courses)
 
-        if result1.empty:
-            logger.error("No courses found or categorization failed")
-            return
-
-        print(f"\nPure BERTopic Results ({len(result1)} courses):")
-        print("=" * 50)
-
-        # Show topic distribution
-        distribution1 = categorizer1.get_category_distribution()
-        print("\nTopic Distribution:")
-        for _, row in distribution1.iterrows():
-            print(f"  {row['Category']}: {row['Count']} courses ({row['Percentage']:.1f}%)")
-
-        # Show sample courses from each topic
-        print(f"\nSample Courses by Topic:")
-        for category in result1['Category'].unique():
-            topic_courses = result1[result1['Category'] == category]
-            print(f"\n{category} ({len(topic_courses)} courses):")
-            for _, course in topic_courses.head(3).iterrows():
-                name = course.get('course_name_en', 'Unknown')
-                code = course.get('course_code', 'Unknown')
-                confidence = course.get('Confidence', 0)
-                print(f"  - {code}: {name} (confidence: {confidence:.3f})")
-
+        if not result1.empty:
+            result1[selected_cols].to_csv("results_pure.csv", index=False)
+            logger.info("✓ Pure BERTopic results saved to results_pure.csv")
     except Exception as e:
         logger.error(f"Example 1 failed: {e}")
-        import traceback
-        traceback.print_exc()
 
-    # Example 2: Guided BERTopic with predefined categories
+    # -------------------------
+    # Example 2: Guided BERTopic
+    # -------------------------
     logger.info("\n" + "=" * 60)
     logger.info("EXAMPLE 2: Guided BERTopic - With Predefined Categories")
     logger.info("=" * 60)
 
+    result2 = pd.DataFrame()
     try:
-
         categorizer2 = BERTopicCategorizer(
             embedding_model="all-MiniLM-L6-v2",
             min_topic_size=2,
             use_predefined=True
         )
-
-        # Categorize courses with predefined categories
-        result2 = categorizer2.categorize_courses(courses=courses)
+        result2 = categorizer2.categorize_courses(courses)
 
         if not result2.empty:
-            print(f"\nGuided BERTopic Results ({len(result2)} courses):")
-            print("=" * 50)
-
-            # Show category distribution
-            distribution2 = categorizer2.get_category_distribution()
-            print("\nCategory Distribution:")
-            for _, row in distribution2.iterrows():
-                print(f"  {row['Category']}: {row['Count']} courses ({row['Percentage']:.1f}%)")
-
-            # Show sample courses from each category
-            print(f"\nSample Courses by Category:")
-            for category in result2['Category'].unique():
-                topic_courses = result2[result2['Category'] == category]
-                print(f"\n{category} ({len(topic_courses)} courses):")
-                for _, course in topic_courses.head(2).iterrows():
-                    name = course.get('course_name_en', 'Unknown')
-                    code = course.get('course_code', 'Unknown')
-                    confidence = course.get('Confidence', 0)
-                    print(f"  - {code}: {name} (confidence: {confidence:.3f})")
-
+            result2[selected_cols].to_csv("results_guided.csv", index=False)
+            logger.info("✓ Guided BERTopic results saved to results_guided.csv")
     except Exception as e:
         logger.error(f"Example 2 failed: {e}")
-        import traceback
-        traceback.print_exc()
 
-    # Example 4: Hybrid approach with manual labels
+    # -------------------------
+    # Example 3: Hybrid (manual labels)
+    # -------------------------
     logger.info("\n" + "=" * 60)
-    logger.info("EXAMPLE 4: Hybrid Approach - With Manual Labels")
+    logger.info("EXAMPLE 3: Hybrid Approach - With Manual Labels")
     logger.info("=" * 60)
 
+    result3 = pd.DataFrame()
     try:
-        manual_labels = {
-            "CORE012": "Information & Society",  # Information Society
-            "CORE024": "Information & Society",  # Ethics and Information Technology
-
-            
-            "IA011": "Algorithms & Programming",  # Programming Language Semantics
-            "IA014": "Algorithms & Programming",  # Advanced Functional Programming
-            "PA165": "Algorithms & Programming",
-            "IB031": "Machine Learning & AI",  # Introduction to Machine Learning
-            "IA176": "Machine Learning & AI",  # Safe and Explainable AI
-            "MA009": "Mathematics & Statistics",  # Algebra II
-            "MB141": "Mathematics & Statistics",  # Linear Algebra and Discrete Mathematics
-            "IB002": "Algorithms & Programming",  # Algorithms and Data Structures I
-            "IB005": "Theory & Logic",  # Formal Languages and Automata
-            "IA174": "Networks & Security",  # Fundaments of Cryptography
-            "IV126": "Machine Learning & AI",  # Fundamentals of Artificial Intelligence
-            "PA179": "Project Management",
-            "PA182": "Project Management",
-            "PA187": "Project Management",
-            "PB007": "Software Engineering",
-            "PB009": "Computer Graphics & Visualization",
-            "VV032": "Computer Graphics & Visualization",
-            "VV050": "Computer Graphics & Visualization",
-            "PA036": "Database & Data Management",
-            "PA152": "Database & Data Management",
-            "PV175": "Software Engineering",
-            "PV004": "Software Engineering",
-            "PV173": "Research & Academic",
-
-            "IB015": "Algorithms & Programming",  # Non-Imperative Programming
-            "IB016": "Algorithms & Programming",  # Seminar on Functional Programming
-            "IB111": "Algorithms & Programming",  # Foundations of Programming
-            "IB113": "Algorithms & Programming",  # Introduction to Programming and Algorithms
-            "IB114": "Algorithms & Programming",  # Introduction to Programming and Algorithms II
-            "IV003": "Algorithms & Programming",  # Algorithms and Data Structures II
-
-
-            "IB030": "Machine Learning & AI",  # Introduction to Natural Language Processing
-            "IV161": "Machine Learning & AI",  # Natural Language Processing in Practice
-
-
-            "MA010": "Mathematics & Statistics",  # Graph Theory
-            "MA012": "Mathematics & Statistics",  # Statistics II
-            "MA015": "Mathematics & Statistics",  # Graph Algorithms
-            "MA017": "Mathematics & Statistics",  # Geometric Algorithms
-            "MA018": "Mathematics & Statistics",  # Numerical Methods
-            "MB142": "Mathematics & Statistics",  # Applied Math Analysis
-            "MB143": "Mathematics & Statistics",  # Design and Analysis of Statistical Experiments
-            "MB151": "Mathematics & Statistics",  # Linear Models
-            "MB152": "Mathematics & Statistics",  # Differential and Integral Calculus
-            "MB153": "Mathematics & Statistics",  # Statistics I
-            "MB154": "Mathematics & Statistics",  # Discrete Mathematics
-            "MV008": "Mathematics & Statistics",  # Algebra I
-            "MV013": "Mathematics & Statistics",  # Statistics for Computer Science
-
-            # Theory & Logic courses
-            "IA005": "Theory & Logic",  # Formal Languages and Automata
-            "IA006": "Theory & Logic",  # Selected Topics on Automata Theory
-            "IA008": "Theory & Logic",  # Computational Logic
-            "IA012": "Theory & Logic",  # Complexity
-            "IA038": "Theory & Logic",  # Types and Proofs
-            "IA081": "Theory & Logic",  # Lambda Calculus
-            "IA085": "Theory & Logic",  # Satisfiability and Automated Reasoning
-            "IA101": "Theory & Logic",  # Algorithmics for Hard Problems
-            "IA159": "Theory & Logic",  # Formal Methods for Software Analysis
-            "IA168": "Theory & Logic",  # Algorithmic Game Theory
-            "IA169": "Theory & Logic",  # Model Checking
-            "IB107": "Theory & Logic",  # Computability and Complexity
-            "MA007": "Theory & Logic",  # Mathematical Logic
-            "IV029": "Theory & Logic",  # Introduction to Transparent Intensional Logic
-
-            # Networks & Security courses
-            "CORE146": "Networks & Security",  # Foundations of Computer Security and Authentication
-
-            # Research & Academic courses
-            "DACSE": "Research & Academic",  # Academic Communication Skills in English
-            "DINDIV": "Research & Academic",  # Individual Research Plan of a Doctoral Student
-            "DINKOL": "Research & Academic",  # Informatics Colloquium
-            "DODIS": "Research & Academic",  # Dissertation Defense
-            "DSZK": "Research & Academic",  # State Doctorate Exam
-            "DTEDI": "Research & Academic",  # Preparation of Thesis Proposal
-            "DUCIT": "Research & Academic",  # Teaching Lab
-            "DUVOD": "Research & Academic",  # Introduction to PhD Study
-            "DZAST": "Research & Academic",  # Internship Abroad
-            "IA067": "Research & Academic",  # Informatics Colloquium
-
-            # Software Engineering courses
-            "IB109": "Software Engineering",  # Design and Implementation of Parallel Systems
-            "IV074": "Software Engineering",  # Lab Project – ParaDiSe
-            "IV115": "Software Engineering",  # Lab Seminar – ParaDiSe
-            "IV125": "Software Engineering",  # Lab Seminar – Formela
-            "IV127": "Software Engineering",  # Lab Project – Adaptive Learning
-            "IV129": "Software Engineering",  # Lab Project – Sybila
-            "IV131": "Software Engineering",  # Lab Seminar – Discrete Methods and Algorithms
-            "IV132": "Software Engineering",  # Lab Seminar – LiVe
-            "IV133": "Software Engineering",  # Lab Seminar – RationAI
-
-            # Other courses (orientation, administrative, etc.)
-            "Naskoc00": "Other",  # Přivítání na FI
-            "Naskoc01": "Other",  # Erasmus a další možnosti studia v zahraničí
-            "Naskoc02": "Other",  # S čím může pomoci studijní oddělení
-            "Naskoc03": "Other",  # Seznámení s počítačovými učebnami a ISem
-            "Naskoc04": "Other",  # Středisko Teiresiás – pomoc při studiu
-            "Naskoc05": "Other",  # Představení spolků, senátu a dalších aktivit
-            "Naskoc06": "Other",  # První zkouška na FI nanečisto
-            "Naskoc07": "Other",  # Teambuilding
-            "Naskoc09": "Other",  # Neformální setkání s garantem programu
-            "Naskoc10": "Other",  # Zásady bezpečnosti s univerzitním expertem
-        }
+        try:
+            from manual_labels_fi import manual_labels
+        except ImportError:
+            manual_labels = {
+                "CORE012": "Information & Society",
+                "CORE024": "Information & Society",
+                "IA011": "Algorithms & Theory & Logic",
+                "IA014": "Mathematics & Statistics",
+                "IB031": "Machine Learning & AI",
+                "IB002": "Algorithms & Theory & Logic",
+                "IB005": "Algorithms & Theory & Logic",
+                "IA174": "Networks & Security",
+                "IV126": "Machine Learning & AI",
+                "PA179": "Project Management",
+                "PB007": "Software Engineering",
+                "PB009": "Computer Graphics & Visualization",
+                "PA036": "Database & Data Management",
+                "PV175": "Software Engineering",
+                "PV173": "Research & Academic",
+            }
 
         if manual_labels:
-            result4 = categorizer2.categorize_courses(
+            result3 = categorizer2.categorize_courses(
                 courses=courses,
                 manual_labels=manual_labels
             )
 
-            if not result4.empty:
-                print(f"\nHybrid Approach Results ({len(result4)} courses):")
-                print("=" * 50)
-
-                # Show results with manual labels
-                print(f"\nCourses with Manual Labels:")
-                for _, course in result4.iterrows():
-                    code = course.get('course_code', 'Unknown')
-                    if code in manual_labels:
-                        name = course.get('course_name_en', 'Unknown')
-                        category = course.get('Category', 'Unknown')
-                        confidence = course.get('Confidence', 0)
-                        print(f"  - {code}: {name} -> {category} (confidence: {confidence:.3f}) [MANUAL]")
+            if not result3.empty:
+                result3[selected_cols].to_csv("results_hybrid.csv", index=False)
+                logger.info("✓ Hybrid results saved to results_hybrid.csv")
         else:
-            print("\nNo manual labels defined. Add course codes to manual_labels dict to test this feature.")
-
+            logger.warning("No manual labels provided.")
     except Exception as e:
-        logger.error(f"Example 4 failed: {e}")
-        import traceback
-        traceback.print_exc()
+        logger.error(f"Example 3 failed: {e}")
 
-    # Save results and model
-    logger.info("\n" + "=" * 60)
-    logger.info("SAVING RESULTS AND MODEL")
-    logger.info("=" * 60)
+    # -------------------------
+    # Summary
+    # -------------------------
+    print("\n🎉 Database BERTopic categorization demo complete!")
+    print("📊 Generated files:")
+    if not result1.empty:
+        print("  - results_pure.csv")
+    if not result2.empty:
+        print("  - results_guided.csv")
+    if not result3.empty:
+        print("  - results_hybrid.csv")
 
-    try:
-        if 'result2' in locals() and not result2.empty:
-            # Save results to CSV
-            output_file = "database_bertopic_results.csv"
-            result2.to_csv(output_file, index=False)
-            logger.info(f"✓ Results saved to {output_file}")
-
-            # Save model
-            categorizer2.save_model("database_bertopic_model")
-            logger.info("✓ Model saved to database_bertopic_model")
-
-            # Create visualization
-            try:
-                categorizer2.visualize_topics(save_path="database_bertopic_visualization.html")
-                logger.info("✓ Visualization saved to database_bertopic_visualization.html")
-            except Exception as e:
-                logger.warning(f"Could not create visualization: {e}")
-
-            # Show topic information
-            topic_info = categorizer2.get_topic_info()
-            if not topic_info.empty:
-                print(f"\nTopic Information:")
-                print(topic_info[['Topic', 'Count', 'Name', 'Custom_Label']].to_string(index=False))
-
-            # Show topic words for some topics
-            print(f"\nTopic Keywords (first 3 topics):")
-            for _, topic_row in topic_info.head(3).iterrows():
-                topic_id = topic_row['Topic']
-                topic_name = topic_row['Name']
-                topic_words = categorizer2.get_topic_words(topic_id, n_words=5)
-
-                print(f"\nTopic {topic_id} ({topic_name}):")
-                for word, score in topic_words:
-                    print(f"  {word}: {score:.3f}")
-
-    except Exception as e:
-        logger.error(f"Error saving results: {e}")
-
-    logger.info("\n" + "=" * 60)
-    logger.info("DEMO COMPLETE")
-    logger.info("=" * 60)
-
-    print(f"\n🎉 Database BERTopic categorization demo complete!")
-    print(f"📊 Generated files:")
-    print(f"  - database_bertopic_results.csv")
-    print(f"  - database_bertopic_model (model files)")
-    print(f"  - database_bertopic_visualization.html")
-
-    # Show final statistics
-    if 'result2' in locals() and not result2.empty:
+    if not result2.empty:
         avg_confidence = result2['Confidence'].mean()
-        print(f"📈 Average topic confidence: {avg_confidence:.3f}")
-        print(f"📚 Total courses categorized: {len(result2)}")
-        print(f"🏷️  Categories found: {result2['Category'].nunique()}")
+        print(f"\n📈 Average topic confidence (guided): {avg_confidence:.3f}")
+        print(f"📚 Total courses categorized (guided): {len(result2)}")
+        print(f"🏷️  Categories found (guided): {result2['Category'].nunique()}")
+
 
 if __name__ == "__main__":
     main()
