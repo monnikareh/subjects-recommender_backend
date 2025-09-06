@@ -6,7 +6,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-from app.logging import logger
+from app.logger_definition import logger
 
 load_dotenv()
 ISCREDS_COOKIE = os.getenv("ISCREDS_COOKIE")
@@ -101,4 +101,4 @@ def generate_subjects_info_faculty(faculty):
         logger.error(f"Error processing faculty {faculty}: {e}")
         return
 
-generate_subjects_info_faculty('pdf')
+generate_subjects_info_faculty('fi')
