@@ -68,20 +68,35 @@ class BERTopicCategorizer:
     def _get_default_categories(self) -> List[str]:
         """Get default predefined categories for computer science courses."""
         return [
-            "Machine Learning & AI",
-            "Software Engineering", 
-            "Algorithms & Programming",
+            # Core CS / Theory
+            "Algorithms & Theory & Logic",
             "Mathematics & Statistics",
-            "Networks & Security",
-            "Database & Data Management",
-            "Computer Graphics & Visualization",
+            "Programming & Languages",
+
+            # Software & Systems
+            "Software Engineering",
+            "Computer Systems & Architecture",
             "Operating Systems",
-            "Computer Architecture",
-            "Theory & Logic",
-            "Research & Academic",
+            "Networks & Security",
+
+            # AI & Data
+            "Machine Learning & AI",
+            "Natural Language Processing",
+            "Data Science & Big Data",
+            "Database & Data Management",
+            "Bioinformatics",
+
+            # Graphics & Visualization
+            "Computer Graphics & Visualization",
+            "Game Development",
+            "Human-Computer Interaction & Design",
+
+            # Education & Society
+            "Informatics in Education",
             "Information & Society",
-            "Human-Computer Interaction",
             "Project Management",
+            "Research & Academic",
+
             "Other"
         ]
     
@@ -226,8 +241,6 @@ class BERTopicCategorizer:
         
         Args:
             courses: List of courses objects
-            semester: Filter by specific semester
-            limit: Limit number of courses
             manual_labels: Optional dict mapping course codes to category names
             update_existing_topics: Whether to update existing topic model
             
@@ -643,27 +656,10 @@ def main():
     logger.info("=" * 60)
 
     try:
-        predefined_categories = [
-            "Machine Learning & AI",
-            "Software Engineering",
-            "Algorithms & Programming",
-            "Mathematics & Statistics",
-            "Networks & Security",
-            "Database & Data Management",
-            "Computer Graphics & Visualization",
-            "Computer Architecture",
-            "Theory & Logic",
-            "Research & Academic",
-            "Information & Society",
-            "Project Management",
-            "Other"
-        ]
 
         categorizer2 = BERTopicCategorizer(
             embedding_model="all-MiniLM-L6-v2",
             min_topic_size=2,
-            n_topics=len(predefined_categories),
-            predefined_categories=predefined_categories,
             use_predefined=True
         )
 
@@ -705,6 +701,8 @@ def main():
         manual_labels = {
             "CORE012": "Information & Society",  # Information Society
             "CORE024": "Information & Society",  # Ethics and Information Technology
+
+            
             "IA011": "Algorithms & Programming",  # Programming Language Semantics
             "IA014": "Algorithms & Programming",  # Advanced Functional Programming
             "PA165": "Algorithms & Programming",
