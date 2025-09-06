@@ -12,7 +12,7 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.append(project_root)
 
-from subjects_update.db.database import courses_to_dataframe, get_courses_from_database
+from subjects_update.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database
 from subjects_update.db.models import Course
 
 from bertopic import BERTopic
@@ -414,61 +414,42 @@ class BERTopicCategorizer:
         new_topic_id = -(len(self.topic_labels) + 1)
         self.topic_labels[new_topic_id] = category
         return new_topic_id
-    '''
-    def save_results_to_database(self, categorized_df: pd.DataFrame, 
-                                update_existing: bool = True) -> bool:
+
+    def add_categories_to_database(self, categorized_df):
         """
-        Save categorization results back to the database.
-        
+        Update the 'category' column in the Course table based on a categorized DataFrame.
+
         Args:
-            categorized_df: DataFrame with categorization results
-            update_existing: Whether to update existing course records
-            
-        Returns:
-            True if successful, False otherwise
+            categorized_df: DataFrame returned by BERTopicCategorizer.categorize_courses
+                            Must contain columns 'course_code', 'faculty', 'semester', and 'Category'
         """
-        db = SessionLocal()
-        try:
-            updated_count = 0
-            
-            for _, row in categorized_df.iterrows():
-                course_id = row['id']
-                category = row['Category']
-                topic_id = row['Topic_ID']
-                confidence = row['Confidence']
+        if categorized_df.empty:
+            logger.warning("No data to save to database")
+            return
+
+        # Convert DataFrame to list of dictionaries for database update
+        courses_data = []
+        
+        for _, row in categorized_df.iterrows():
+            # Ensure required fields are present
+            if pd.isna(row.get('course_code')) or pd.isna(row.get('faculty')) or pd.isna(row.get('semester')):
+                logger.warning(f"Skipping row with missing required fields: {row.get('course_code', 'N/A')}")
+                continue
                 
-                # Find the course in database
-                course = db.query(Course).filter(Course.id == course_id).first()
-                
-                if course:
-                    # Update course with categorization results
-                    # Note: You might need to add these fields to your Course model
-                    # For now, we'll use existing fields or add them as needed
-                    
-                    # You can add new fields to the Course model like:
-                    # course.topic_category = category
-                    # course.topic_id = topic_id
-                    # course.topic_confidence = confidence
-                    
-                    # For demonstration, we'll use existing fields
-                    # You might want to add these fields to your Course model:
-                    # - topic_category (String)
-                    # - topic_id (Integer) 
-                    # - topic_confidence (Float)
-                    
-                    updated_count += 1
-            
-            db.commit()
-            logger.info(f"✓ Updated {updated_count} courses in database with categorization results")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error saving results to database: {e}")
-            db.rollback()
-            return False
-        finally:
-            db.close()
-    '''
+            course_data = {
+                'course_code': str(row['course_code']),
+                'faculty': str(row['faculty']),
+                'semester': str(row['semester']),
+                'category': str(row['Category']) if not pd.isna(row.get('Category')) else None
+            }
+            courses_data.append(course_data)
+        
+        if courses_data:
+            logger.info(f"Updating {len(courses_data)} courses with category information")
+            updated_count = update_courses_in_database(courses_data)
+            logger.info(f"Successfully updated {updated_count} courses in database")
+        else:
+            logger.warning("No valid course data to update")
     
     def get_topic_info(self) -> pd.DataFrame:
         """Get detailed topic information."""
@@ -691,6 +672,7 @@ def main():
 
             if not result3.empty:
                 result3[selected_cols].to_csv("results_hybrid.csv", index=False)
+                categorizer2.add_categories_to_database(result3)
                 logger.info("✓ Hybrid results saved to results_hybrid.csv")
         else:
             logger.warning("No manual labels provided.")

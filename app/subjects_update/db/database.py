@@ -7,7 +7,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.logger_definition import logger
 from app.subjects_update.db.config import DATABASE_URL
 from app.subjects_update.db.models import Base, Course
-from subjects_update.db.models import Course
 
 # PostgreSQL-only configuration
 engine = create_engine(
@@ -134,6 +133,61 @@ def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
     df = pd.DataFrame(data, columns=column_names)
     logger.info(f"Converted {len(courses)} courses to DataFrame with {len(column_names)} columns")
     return df
+
+def update_courses_in_database(courses_data: list[dict]) -> int:
+    """
+    Update existing courses in the database with new data.
+
+    Args:
+        courses_data: List of dictionaries, each containing at least:
+                      - 'course_code'
+                      - 'faculty'
+                      - 'semester'
+                      and any other fields to update.
+
+    Returns:
+        Number of courses updated.
+    """
+    db = SessionLocal()
+    updated_count = 0
+    try:
+        for course_dict in courses_data:
+            course_code = course_dict.get("course_code")
+            faculty = course_dict.get("faculty")
+            semester = course_dict.get("semester")
+
+            if not (course_code and faculty and semester):
+                logger.warning(f"Skipping course update due to missing keys: {course_dict}")
+                continue
+
+            course: Course | None = (
+                db.query(Course)
+                .filter(
+                    Course.course_code == course_code,
+                    Course.faculty == faculty,
+                    Course.semester == semester
+                )
+                .first()
+            )
+
+            if course:
+                for key, value in course_dict.items():
+                    if hasattr(course, key) and key not in ["id"]:
+                        setattr(course, key, value)
+                updated_count += 1
+            else:
+                logger.warning(f"Course not found for update: {course_code}, {faculty}, {semester}")
+
+        db.commit()
+        logger.info(f"Updated {updated_count} courses in database")
+        return updated_count
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Error updating courses in database: {e}")
+        return updated_count
+    finally:
+        db.close()
+
 
 # Test database connection
 def test_connection():

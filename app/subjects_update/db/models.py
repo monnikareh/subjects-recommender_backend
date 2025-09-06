@@ -114,7 +114,8 @@ class Course(Base):
     faculty_successful = Column(Integer)  # F_PREDM_POCET_USP_FAK
     mo_successful = Column(Integer)  # F_PREDM_POCET_USP_MO
     co_successful = Column(Integer)  # F_PREDM_POCET_USP_CO
-    
+    category = Column(String(255))  # e.g., '14_security_authentication_cryptographic_cryptography'
+
     # Additional metadata
     survey_cancelled = Column(String(50))  # F_PREDM_ANKETA_VYRAZEN
     gender_publication = Column(String(50))  # F_PREDM_ZVEREJNENI_POHLAVI

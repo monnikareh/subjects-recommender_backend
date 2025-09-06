@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 
-from app.logging import logger
+from app.logger_definition import logger
 from app.subjects_update.db.database import SessionLocal
 from app.subjects_update.db.models import Course
 from app.subjects_update.update_subjects import update_subjects
@@ -124,6 +124,7 @@ class CourseResponse(BaseModel):
     faculty_successful: Optional[int]
     mo_successful: Optional[int]
     co_successful: Optional[int]
+    category: Optional[str]
     
     # Additional metadata
     survey_cancelled: Optional[str]
@@ -304,6 +305,7 @@ async def root():
             "semesters": "/semesters",
             "teachers": "/teachers",
             "guarantors": "/guarantors",
+            "categories": "/categories",
             "course_by_code": "/courses/{course_code}",
             "scheduler_status": "/scheduler/status",
             "trigger_update": "/scheduler/trigger-update",
@@ -343,6 +345,7 @@ async def advanced_search_courses(
     study_form: Optional[str] = Query(None, description="Filter by study form"),
     study_type: Optional[str] = Query(None, description="Filter by study type"),
     completion: Optional[str] = Query(None, description="Filter by completion type"),
+    category: Optional[str] = Query(None, description="Filter by category"),
     limit: int = Query(50, ge=1, le=200, description="Maximum number of results"),
     db: Session = Depends(get_db)
 ):
@@ -384,6 +387,9 @@ async def advanced_search_courses(
     if completion:
         query = query.filter(Course.completion.ilike(f"%{completion}%"))
     
+    if category:
+        query = query.filter(Course.category.ilike(f"%{category}%"))
+    
     courses = query.limit(limit).all()
     return courses
 
@@ -402,6 +408,7 @@ async def search_courses(
     semester: Optional[str] = Query(None, description="Filter by semester"),
     min_credits: Optional[int] = Query(None, ge=0, description="Minimum credits"),
     max_credits: Optional[int] = Query(None, ge=0, description="Maximum credits"),
+    category: Optional[str] = Query(None, description="Filter by category"),
     limit: int = Query(50, ge=1, le=200, description="Maximum number of results"),
     db: Session = Depends(get_db)
 ):
@@ -434,6 +441,9 @@ async def search_courses(
     
     if max_credits is not None:
         query = query.filter(Course.credits <= max_credits)
+    
+    if category:
+        query = query.filter(Course.category.ilike(f"%{category}%"))
     
     courses = query.limit(limit).all()
     return courses
@@ -494,6 +504,12 @@ async def get_guarantors(db: Session = Depends(get_db)):
     """Get list of all course guarantors"""
     guarantors = db.query(Course.guarantor).distinct().filter(Course.guarantor.isnot(None)).all()
     return [guarantor[0] for guarantor in guarantors if guarantor[0]]
+
+@app.get("/categories")
+async def get_categories(db: Session = Depends(get_db)):
+    """Get list of all course categories"""
+    categories = db.query(Course.category).distinct().filter(Course.category.isnot(None)).all()
+    return [category[0] for category in categories if category[0]]
 
 if __name__ == "__main__":
     import uvicorn

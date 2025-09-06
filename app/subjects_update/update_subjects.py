@@ -1,5 +1,5 @@
 from app.subjects_update.db.data_processor import parse_courses
-from app.logging import logger
+from app.logger_definition import logger
 from app.subjects_update.db.database import create_tables, test_connection, save_courses_to_database
 from app.subjects_update.subject_generator.generator import generate_subjects_info_all_faculties
 
