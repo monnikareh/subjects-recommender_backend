@@ -1,9 +1,13 @@
-from sqlalchemy import create_engine, text
+from typing import Optional, List, Any
+
+import pandas as pd
+from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
-from app.logging import logger
+from app.logger_definition import logger
 from app.subjects_update.db.config import DATABASE_URL
 from app.subjects_update.db.models import Base, Course
+from subjects_update.db.models import Course
 
 # PostgreSQL-only configuration
 engine = create_engine(
@@ -57,6 +61,79 @@ def save_courses_to_database(courses):
         raise
     finally:
         db.close()
+
+def get_courses_from_database(
+                              faculty: Optional[str] = None,
+                              semester: Optional[str] = None,
+                              limit: Optional[int] = None) -> list[Any] | list[type[Course]]:
+    """
+    Retrieve courses from the database with optional filtering.
+
+    Args:
+        faculty: Filter by specific faculty (e.g., 'FI', 'FF', 'ESF')
+        semester: Filter by specific semester
+        limit: Limit number of courses returned
+    Returns:
+        List of Course objects
+    """
+    db = SessionLocal()
+    try:
+        query = db.query(Course)
+
+        # Filter by faculty if specified
+        if faculty:
+            query = query.filter(Course.faculty == faculty)
+
+        # Filter by semester if specified
+        if semester:
+            query = query.filter(Course.semester == semester)
+
+        # Limit results if specified
+        if limit:
+            query = query.limit(limit)
+
+        courses = query.all()
+        logger.info(f"Retrieved {len(courses)} courses from database")
+
+        return courses
+
+    except Exception as e:
+        logger.error(f"Error retrieving courses from database: {e}")
+        return []
+    finally:
+        db.close()
+
+
+def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
+    """
+    Convert Course ORM objects to a Pandas DataFrame including all columns.
+
+    Args:
+        courses (List[Course]): List of Course ORM objects
+
+    Returns:
+        pd.DataFrame: DataFrame containing all course attributes
+    """
+    if not courses:
+        logger.warning("No courses provided to convert.")
+        return pd.DataFrame()
+
+    # Get all column names from SQLAlchemy model
+    mapper = inspect(Course)
+    column_names = [column.key for column in mapper.columns]
+
+    data = []
+    for course in courses:
+        row = {}
+        for col in column_names:
+            value = getattr(course, col)
+            # replace None with empty string to avoid NaN if you prefer
+            row[col] = value if value is not None else ""
+        data.append(row)
+
+    df = pd.DataFrame(data, columns=column_names)
+    logger.info(f"Converted {len(courses)} courses to DataFrame with {len(column_names)} columns")
+    return df
 
 # Test database connection
 def test_connection():
