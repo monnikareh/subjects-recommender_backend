@@ -52,8 +52,8 @@ class BERTopicCategorizer:
         """
         self.embedding_model_name = embedding_model
         self.min_topic_size = min_topic_size
-        self.n_topics = n_topics
         self.predefined_categories = predefined_categories or self._get_default_categories()
+        self.n_topics = len(self._get_default_categories()) if n_topics is None else n_topics
         self.use_predefined = use_predefined
         
         # Initialize components
@@ -89,7 +89,7 @@ class BERTopicCategorizer:
             # Graphics & Visualization
             "Computer Graphics & Visualization",
             "Game Development",
-            "Human-Computer Interaction & Design",
+            "Human-Computer Interaction & Graphic Design",
 
             # Education & Society
             "Informatics in Education",
@@ -114,7 +114,7 @@ class BERTopicCategorizer:
                 metric='cosine',
                 random_state=42
             )
-            
+
             if self.use_predefined and self.n_topics:
                 # Use predefined categories with KMeans clustering
                 cluster_model = KMeans(n_clusters=self.n_topics, random_state=42)
@@ -381,28 +381,44 @@ class BERTopicCategorizer:
             return category_embeddings
         else:
             return None
-    
+
     def _get_category_description(self, category: str) -> str:
         """Get description for a category."""
         descriptions = {
-            "Machine Learning & AI": "Courses covering machine learning, artificial intelligence, neural networks, and data mining",
-            "Software Engineering": "Courses on software development, programming practices, and software design",
-            "Algorithms & Programming": "Courses on algorithms, data structures, and programming languages",
-            "Mathematics & Statistics": "Mathematical and statistical courses including calculus, algebra, and probability",
-            "Networks & Security": "Courses on computer networks, cybersecurity, and protocols",
-            "Database & Data Management": "Courses on database design, SQL, and data management",
-            "Computer Graphics & Visualization": "Courses on graphics, visualization, and image processing",
-            "Operating Systems": "Courses on operating system concepts and system programming",
-            "Computer Architecture": "Courses on hardware design and computer system architecture",
-            "Theory & Logic": "Theoretical computer science and formal methods",
-            "Research & Academic": "Research-oriented courses and academic skills",
-            "Information & Society": "Courses on the social impact of technology and ethics",
-            "Human-Computer Interaction": "Courses on user interface design and human-computer interaction",
-            "Project Management": "Courses on project planning, scheduling, risk management, and team collaboration",
-            "Other": "Courses that don't fit into the above categories"
+            # Core CS / Theory
+            "Algorithms & Theory & Logic": "Courses on algorithms, data structures, computational complexity, formal logic, and theoretical computer science.",
+            "Mathematics & Statistics": "Mathematical foundations for computer science including calculus, linear algebra, probability, and statistics.",
+            "Programming & Languages": "Courses on programming paradigms, languages such as Python, Java, C++, and principles of language design.",
+
+            # Software & Systems
+            "Software Engineering": "Software development methodologies, requirements engineering, testing, agile practices, and software architecture.",
+            "Computer Systems & Architecture": "Computer hardware, processor design, system-level architecture, and low-level programming.",
+            "Operating Systems": "Operating system principles including process management, memory management, concurrency, scheduling, and Linux/Unix systems.",
+            "Networks & Security": "Computer networks, internet protocols, wireless communication, cybersecurity, cryptography, and system security.",
+
+            # AI & Data
+            "Machine Learning & AI": "Machine learning, artificial intelligence, deep learning, reinforcement learning, and data mining techniques.",
+            "Natural Language Processing": "Text processing, speech recognition, machine translation, and language modeling.",
+            "Data Science & Big Data": "Data analysis, big data frameworks, data visualization, and applied statistics.",
+            "Database & Data Management": "Relational and non-relational databases, SQL, data modeling, and large-scale data management.",
+            "Bioinformatics": "Computational biology, genomics, proteomics, and analysis of biological data.",
+
+            # Graphics & Visualization
+            "Computer Graphics & Visualization": "Rendering, visualization techniques, 3D modeling, image processing, and visual computing.",
+            "Game Development": "Game design, interactive media, game engines such as Unity and Unreal, and simulation programming.",
+            "Human-Computer Interaction & Graphic Design": "User interface design, usability, user experience, and interaction design.",
+
+            # Education & Society
+            "Informatics in Education": "Courses on teaching informatics, digital literacy, e-learning, and educational technology.",
+            "Information & Society": "Ethics, privacy, digital divide, and the impact of information technology on society.",
+            "Project Management": "Project planning, agile methods, risk management, teamwork, marketing, and service science.",
+            "Research & Academic": "Research methodology, academic writing, scientific communication, and scholarly practices.",
+
+            # Fallback
+            "Other": "Courses that are interdisciplinary or do not fit into predefined categories."
         }
-        return descriptions.get(category, "General course content")
-    
+        return descriptions.get(category, "General course content in computer science")
+
     def _get_or_create_topic_for_category(self, category: str) -> int:
         """Get or create a topic ID for a manual category."""
         # Check if category already has a topic
@@ -572,7 +588,7 @@ def main():
 
     logger.info("=== Database-Integrated BERTopic Categorization Demo ===")
 
-    courses = get_courses_from_database('LF')
+    courses = get_courses_from_database('FI')
     if not courses:
         logger.error("No courses found in database")
         return
@@ -608,12 +624,11 @@ def main():
 
         if not result1.empty:
             result1[selected_cols].to_csv("results_pure.csv", index=False)
-            categorizer1.add_categories_to_database(result1)
+            # categorizer1.add_categories_to_database(result1)
             logger.info("✓ Pure BERTopic results saved to results_pure.csv")
     except Exception as e:
         logger.error(f"Example 1 failed: {e}")
 
-'''
     # -------------------------
     # Example 2: Guided BERTopic
     # -------------------------
@@ -698,7 +713,7 @@ def main():
         print(f"\n📈 Average topic confidence (guided): {avg_confidence:.3f}")
         print(f"📚 Total courses categorized (guided): {len(result2)}")
         print(f"🏷️  Categories found (guided): {result2['Category'].nunique()}")
-'''
+
 
 if __name__ == "__main__":
     main()

@@ -8,7 +8,7 @@ This script verifies that all components of the database setup are working corre
 import sys
 from pathlib import Path
 
-from app.logging import logger
+from app.logger_definition import logger
 from app.subjects_update.db.models import Course
 
 # Add the app directory to Python path
