@@ -173,11 +173,76 @@ def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[C
     
     return df
 
-def compute_tshape(df, min_percentage=0.15):
+def calculate_dynamic_threshold(category_percentages, total_credits, num_categories):
+    """
+    Calculate a dynamic threshold for depth categories based on:
+    1. Total credits (more credits = higher threshold)
+    2. Number of categories (more categories = lower threshold)
+    3. Distribution of percentages (adaptive to data)
+    """
+    if len(category_percentages) == 0:
+        return 0.15  # fallback
+    
+    # Base threshold that scales with total credits
+    # More credits generally means more specialized curriculum
+    if total_credits >= 200:
+        base_threshold = 0.20  # 20% for very comprehensive programs
+    elif total_credits >= 120:
+        base_threshold = 0.15  # 15% for standard programs
+    elif total_credits >= 60:
+        base_threshold = 0.12  # 12% for shorter programs
+    elif total_credits >= 30:
+        base_threshold = 0.08  # 8% for early-stage programs (2-3 semesters)
+    elif total_credits >= 15:
+        base_threshold = 0.05  # 5% for first semester students
+    else:
+        base_threshold = 0.03  # 3% for very early stage (first few courses)
+    
+    # Adjust based on number of categories
+    # More categories means we should be more selective about depth
+    if num_categories >= 10:
+        category_factor = 0.8  # Reduce threshold for many categories
+    elif num_categories >= 6:
+        category_factor = 0.9
+    elif num_categories <= 3:
+        category_factor = 1.2  # Increase threshold for few categories
+    else:
+        category_factor = 1.0
+    
+    # Adaptive adjustment based on distribution
+    # If there's a clear dominant category, be more selective
+    max_percentage = category_percentages.max()
+    if max_percentage > 0.5:  # If one category has >50%
+        adaptive_factor = 1.1  # Be more selective
+    elif max_percentage < 0.2:  # If no category has >20%
+        adaptive_factor = 0.9  # Be less selective
+    else:
+        adaptive_factor = 1.0
+    
+    # Calculate final threshold
+    dynamic_threshold = base_threshold * category_factor * adaptive_factor
+    
+    # Ensure reasonable bounds (lowered minimum for early-stage students)
+    dynamic_threshold = max(0.02, min(0.35, dynamic_threshold))
+    
+    logger.info(f"Dynamic threshold calculation: base={base_threshold:.2f}, "
+                f"category_factor={category_factor:.2f}, adaptive_factor={adaptive_factor:.2f}, "
+                f"final={dynamic_threshold:.2f}")
+    
+    return dynamic_threshold
+
+def compute_tshape(df, min_percentage=None):
     """Compute T-shape metrics from categorized subjects."""
     total_credits = df['Credits'].sum()
     category_credits = df.groupby('Category')['Credits'].sum().sort_values(ascending=False)
     category_percentages = category_credits / total_credits
+    num_categories = len(category_percentages)
+
+    # Calculate dynamic threshold if not provided
+    if min_percentage is None:
+        min_percentage = calculate_dynamic_threshold(category_percentages, total_credits, num_categories)
+    
+    logger.info(f"Using threshold: {min_percentage:.2f} for {num_categories} categories, {total_credits} total credits")
 
     depth_categories = category_percentages[category_percentages >= min_percentage].index.tolist()
     depth = category_credits[depth_categories].sum()
@@ -185,7 +250,9 @@ def compute_tshape(df, min_percentage=0.15):
     breadth_categories = [cat for cat in category_credits.index if cat not in depth_categories]
     breadth = len(breadth_categories)
 
-    return depth, breadth, depth_categories, breadth_categories, category_percentages
+    logger.info(f"T-shape results: {len(depth_categories)} depth categories, {breadth} breadth categories")
+
+    return depth, breadth, depth_categories, breadth_categories, category_percentages, min_percentage
 
 def plot_tshape_single(ax, depth_categories, breadth_categories, category_colors):
     """Plot a single T-shape visualization."""
