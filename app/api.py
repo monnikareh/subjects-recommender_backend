@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List, Optional, Dict
 from contextlib import asynccontextmanager
 from pydantic import BaseModel
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -13,9 +13,13 @@ from pathlib import Path
 
 
 from app.logger_definition import logger
-from app.subjects_update.db.database import SessionLocal
+from app.subjects_update.db.database import SessionLocal, get_courses_from_database
 from app.subjects_update.db.models import Course
 from app.subjects_update.update_subjects import update_subjects
+# Import T-shape functions
+import sys
+import os
+sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
 
 # Pydantic models for API responses
@@ -139,6 +143,37 @@ class CourseSearch(BaseModel):
     semester: Optional[str] = None
     min_credits: Optional[int] = None
     max_credits: Optional[int] = None
+
+# T-shape analysis models
+class SubjectData(BaseModel):
+    subject: str
+    description: Optional[str] = None
+    credits: int
+
+class TShapeRequest(BaseModel):
+    subjects: List[SubjectData]
+    faculty_filter: Optional[str] = None
+    min_percentage: Optional[float] = None  # None means use dynamic threshold
+
+class CategoryInfo(BaseModel):
+    name: str
+    percentage: float
+    credits: int
+    is_depth: bool
+
+class TShapeResponse(BaseModel):
+    depth: float
+    breadth: int
+    depth_categories: List[str]
+    breadth_categories: List[str]
+    category_percentages: Dict[str, float]
+    all_categories: List[CategoryInfo]  # New field with detailed category info
+    threshold_used: float  # The actual threshold used for depth categorization
+    matched_subjects: int
+    unmatched_subjects: int
+    total_subjects: int
+    total_credits: int
+    database_courses_used: int
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -291,6 +326,110 @@ async def trigger_cleanup_manually():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to trigger cleanup job: {str(e)}")
 
+@app.post("/tshape/analyze", response_model=TShapeResponse)
+async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
+    """
+    Analyze T-shape profile from a list of subjects.
+    
+    This endpoint takes a list of subjects with their credits and analyzes
+    the T-shape profile by categorizing subjects using the database categories.
+    """
+    try:
+        # Import T-shape functions dynamically
+        import tshape_database
+        
+        # Load courses from database
+        logger.info("Loading courses from database for T-shape analysis")
+        database_courses = get_courses_from_database()
+        
+        if not database_courses:
+            raise HTTPException(status_code=500, detail="No courses found in database")
+        
+        # Apply faculty filter if provided
+        if request.faculty_filter:
+            database_courses = [c for c in database_courses if c.faculty == request.faculty_filter]
+            logger.info(f"Filtered to {len(database_courses)} courses from faculty '{request.faculty_filter}'")
+        
+        # Convert request subjects to DataFrame format
+        import pandas as pd
+        subjects_data = []
+        for subject in request.subjects:
+            subjects_data.append({
+                'Subject': subject.subject,
+                'Description': subject.description or '',
+                'Credits': subject.credits
+            })
+        
+        subjects_df = pd.DataFrame(subjects_data)
+        
+        if subjects_df.empty:
+            raise HTTPException(status_code=400, detail="No subjects provided for analysis")
+        
+        # Categorize subjects using database
+        logger.info(f"Starting database-based categorization for {len(subjects_df)} subjects")
+        subjects_df = tshape_database.categorize_subjects_from_database(subjects_df, database_courses)
+        
+        # Compute T-shape metrics (use dynamic threshold if not specified)
+        depth, breadth, depth_categories, breadth_categories, category_percentages, threshold_used = tshape_database.compute_tshape(
+            subjects_df, 
+            min_percentage=request.min_percentage  # None will trigger dynamic calculation
+        )
+        
+        # Convert category_percentages to regular dict for JSON serialization
+        if hasattr(category_percentages, 'to_dict'):
+            category_percentages_dict = category_percentages.to_dict()
+        else:
+            category_percentages_dict = dict(category_percentages)
+        
+        # Calculate detailed category information for hierarchical T-shape
+        category_credits = subjects_df.groupby('Category')['Credits'].sum()
+        total_credits = subjects_df['Credits'].sum()
+        
+        # Create detailed category info sorted by percentage (descending)
+        all_categories = []
+        for category in category_credits.index:
+            credits = int(category_credits[category])
+            percentage = float(credits / total_credits) if total_credits > 0 else 0.0
+            is_depth = category in depth_categories
+            
+            all_categories.append(CategoryInfo(
+                name=category,
+                percentage=percentage,
+                credits=credits,
+                is_depth=is_depth
+            ))
+        
+        # Sort categories by percentage (descending) for hierarchical visualization
+        all_categories.sort(key=lambda x: x.percentage, reverse=True)
+        
+        # Calculate statistics
+        matched_subjects = subjects_df['Matched_Course_Code'].notna().sum()
+        unmatched_subjects = subjects_df['Matched_Course_Code'].isna().sum()
+        total_subjects = len(subjects_df)
+        
+        logger.info(f"T-shape analysis completed: depth={depth}, breadth={breadth}")
+        logger.info(f"Matched subjects: {matched_subjects}/{total_subjects}")
+        logger.info(f"Categories found: {len(all_categories)}")
+        
+        return TShapeResponse(
+            depth=float(depth),
+            breadth=int(breadth),
+            depth_categories=list(depth_categories),
+            breadth_categories=list(breadth_categories),
+            category_percentages=category_percentages_dict,
+            all_categories=all_categories,
+            threshold_used=float(threshold_used),
+            matched_subjects=int(matched_subjects),
+            unmatched_subjects=int(unmatched_subjects),
+            total_subjects=int(total_subjects),
+            total_credits=int(total_credits),
+            database_courses_used=len(database_courses)
+        )
+        
+    except Exception as e:
+        logger.error(f"T-shape analysis failed: {e}")
+        raise HTTPException(status_code=500, detail=f"T-shape analysis failed: {str(e)}")
+
 @app.get("/")
 async def root():
     """Root endpoint with API information"""
@@ -307,6 +446,7 @@ async def root():
             "guarantors": "/guarantors",
             "categories": "/categories",
             "course_by_code": "/courses/{course_code}",
+            "tshape_analyze": "/tshape/analyze",
             "scheduler_status": "/scheduler/status",
             "trigger_update": "/scheduler/trigger-update",
             "trigger_cleanup": "/scheduler/trigger-cleanup"
