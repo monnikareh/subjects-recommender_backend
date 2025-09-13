@@ -103,6 +103,26 @@ def get_courses_from_database(
         db.close()
 
 
+def get_all_faculties() -> List[str]:
+    """
+    Get all unique faculties from the database.
+    
+    Returns:
+        List of faculty names
+    """
+    db = SessionLocal()
+    try:
+        faculties = db.query(Course.faculty).distinct().all()
+        faculty_list = [f[0] for f in faculties if f[0]]
+        logger.info(f"Found {len(faculty_list)} faculties: {', '.join(faculty_list)}")
+        return faculty_list
+    except Exception as e:
+        logger.error(f"Error retrieving faculties from database: {e}")
+        return []
+    finally:
+        db.close()
+
+
 def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
     """
     Convert Course ORM objects to a Pandas DataFrame including all columns.

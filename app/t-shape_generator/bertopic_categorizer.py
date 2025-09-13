@@ -12,7 +12,7 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.append(project_root)
 
-from subjects_update.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database
+from subjects_update.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database, get_all_faculties
 from subjects_update.db.models import Course
 
 from bertopic import BERTopic
@@ -584,135 +584,153 @@ class BERTopicCategorizer:
             self.topic_model = None
 
 def main():
-    """Main function demonstrating database-integrated BERTopic categorization."""
+    """Main function for faculty-specific BERTopic categorization."""
 
-    logger.info("=== Database-Integrated BERTopic Categorization Demo ===")
+    logger.info("=== Faculty-Specific BERTopic Categorization ===")
 
-    courses = get_courses_from_database('FI')
-    if not courses:
-        logger.error("No courses found in database")
+    # Get all faculties from database
+    all_faculties = get_all_faculties()
+    if not all_faculties:
+        logger.error("No faculties found in database")
         return
 
-    # Convert to DataFrame for inspection
-    courses_df = pd.DataFrame([
-        {
-            'course_code': c.course_code,
-            'course_name_en': c.course_name_en or c.course_name,
-            'goals_en': c.goals_en or '',
-            'outline_en': c.outline_en or '',
-            'learning_outcomes_en': c.learning_outcomes_en or '',
-        }
-        for c in courses
-    ])
+    logger.info(f"Found faculties: {', '.join(all_faculties)}")
+
+    # Separate FI from other faculties
+    fi_faculties = [f for f in all_faculties if f == 'FI']
+    other_faculties = [f for f in all_faculties if f != 'FI']
+
+    logger.info(f"FI faculties: {fi_faculties}")
+    logger.info(f"Other faculties: {other_faculties}")
 
     # -------------------------
-    # Example 1: Pure BERTopic
+    # Process all non-FI faculties with Pure BERTopic
     # -------------------------
     logger.info("\n" + "=" * 60)
-    logger.info("EXAMPLE 1: Pure BERTopic - Automatic Topic Discovery")
-    logger.info("=" * 60)
-    selected_cols = ["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]
-
-    result1 = pd.DataFrame()
-    try:
-        categorizer1 = BERTopicCategorizer(
-            embedding_model="all-MiniLM-L6-v2",
-            min_topic_size=3,
-            use_predefined=False
-        )
-        result1 = categorizer1.categorize_courses(courses)
-
-        if not result1.empty:
-            result1[selected_cols].to_csv("results_pure.csv", index=False)
-            # categorizer1.add_categories_to_database(result1)
-            logger.info("✓ Pure BERTopic results saved to results_pure.csv")
-    except Exception as e:
-        logger.error(f"Example 1 failed: {e}")
-
-    # -------------------------
-    # Example 2: Guided BERTopic
-    # -------------------------
-    logger.info("\n" + "=" * 60)
-    logger.info("EXAMPLE 2: Guided BERTopic - With Predefined Categories")
+    logger.info("PROCESSING NON-FI FACULTIES: Pure BERTopic - Automatic Topic Discovery")
     logger.info("=" * 60)
 
-    result2 = pd.DataFrame()
-    try:
-        categorizer2 = BERTopicCategorizer(
-            embedding_model="all-MiniLM-L6-v2",
-            min_topic_size=2,
-            use_predefined=True
-        )
-        result2 = categorizer2.categorize_courses(courses)
-
-        if not result2.empty:
-            result2[selected_cols].to_csv("results_guided.csv", index=False)
-            logger.info("✓ Guided BERTopic results saved to results_guided.csv")
-    except Exception as e:
-        logger.error(f"Example 2 failed: {e}")
-
-    # -------------------------
-    # Example 3: Hybrid (manual labels)
-    # -------------------------
-    logger.info("\n" + "=" * 60)
-    logger.info("EXAMPLE 3: Hybrid Approach - With Manual Labels")
-    logger.info("=" * 60)
-
-    result3 = pd.DataFrame()
-    try:
+    for faculty in other_faculties:
+        logger.info(f"\n--- Processing faculty: {faculty} ---")
+        
         try:
-            from manual_labels_fi import manual_labels
-        except ImportError:
-            manual_labels = {
-                "CORE012": "Information & Society",
-                "CORE024": "Information & Society",
-                "IA011": "Algorithms & Theory & Logic",
-                "IA014": "Mathematics & Statistics",
-                "IB031": "Machine Learning & AI",
-                "IB002": "Algorithms & Theory & Logic",
-                "IB005": "Algorithms & Theory & Logic",
-                "IA174": "Networks & Security",
-                "IV126": "Machine Learning & AI",
-                "PA179": "Project Management",
-                "PB007": "Software Engineering",
-                "PB009": "Computer Graphics & Visualization",
-                "PA036": "Database & Data Management",
-                "PV175": "Software Engineering",
-                "PV173": "Research & Academic",
-            }
+            # Get courses for this faculty
+            courses = get_courses_from_database(faculty)
+            if not courses:
+                logger.warning(f"No courses found for faculty {faculty}")
+                continue
 
-        if manual_labels:
-            result3 = categorizer2.categorize_courses(
+            logger.info(f"Found {len(courses)} courses for faculty {faculty}")
+
+            # Create pure BERTopic categorizer
+            categorizer = BERTopicCategorizer(
+                embedding_model="all-MiniLM-L6-v2",
+                min_topic_size=3,
+                use_predefined=False
+            )
+
+            # Categorize courses
+            result = categorizer.categorize_courses(courses)
+
+            if not result.empty:
+                # Save to database
+                categorizer.add_categories_to_database(result)
+                
+                # Save CSV for reference
+                result[["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]].to_csv(
+                    f"results_pure_{faculty}.csv", index=False
+                )
+                
+                avg_confidence = result['Confidence'].mean()
+                logger.info(f"✓ Faculty {faculty}: {len(result)} courses categorized, avg confidence: {avg_confidence:.3f}")
+            else:
+                logger.warning(f"No results for faculty {faculty}")
+
+        except Exception as e:
+            logger.error(f"Failed to process faculty {faculty}: {e}")
+
+    # -------------------------
+    # Process FI faculty with Hybrid BERTopic
+    # -------------------------
+    logger.info("\n" + "=" * 60)
+    logger.info("PROCESSING FI FACULTY: Hybrid BERTopic - With Manual Labels")
+    logger.info("=" * 60)
+
+    for faculty in fi_faculties:
+        logger.info(f"\n--- Processing faculty: {faculty} ---")
+        
+        try:
+            # Get courses for FI faculty
+            courses = get_courses_from_database(faculty)
+            if not courses:
+                logger.warning(f"No courses found for faculty {faculty}")
+                continue
+
+            logger.info(f"Found {len(courses)} courses for faculty {faculty}")
+
+            # Load manual labels
+            try:
+                from manual_labels_fi import manual_labels
+                logger.info(f"Loaded {len(manual_labels)} manual labels for FI")
+            except ImportError:
+                manual_labels = {
+                    "CORE012": "Information & Society",
+                    "CORE024": "Information & Society",
+                    "IA011": "Algorithms & Theory & Logic",
+                    "IA014": "Mathematics & Statistics",
+                    "IB031": "Machine Learning & AI",
+                    "IB002": "Algorithms & Theory & Logic",
+                    "IB005": "Algorithms & Theory & Logic",
+                    "IA174": "Networks & Security",
+                    "IV126": "Machine Learning & AI",
+                    "PA179": "Project Management",
+                    "PB007": "Software Engineering",
+                    "PB009": "Computer Graphics & Visualization",
+                    "PA036": "Database & Data Management",
+                    "PV175": "Software Engineering",
+                    "PV173": "Research & Academic",
+                }
+                logger.info(f"Using default manual labels: {len(manual_labels)} labels")
+
+            # Create hybrid BERTopic categorizer
+            categorizer = BERTopicCategorizer(
+                embedding_model="all-MiniLM-L6-v2",
+                min_topic_size=2,
+                use_predefined=True
+            )
+
+            # Categorize courses with manual labels
+            result = categorizer.categorize_courses(
                 courses=courses,
                 manual_labels=manual_labels
             )
 
-            if not result3.empty:
-                result3[selected_cols].to_csv("results_hybrid.csv", index=False)
-                categorizer2.add_categories_to_database(result3)
-                logger.info("✓ Hybrid results saved to results_hybrid.csv")
-        else:
-            logger.warning("No manual labels provided.")
-    except Exception as e:
-        logger.error(f"Example 3 failed: {e}")
+            if not result.empty:
+                # Save to database
+                categorizer.add_categories_to_database(result)
+                
+                # Save CSV for reference
+                result[["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]].to_csv(
+                    f"results_hybrid_{faculty}.csv", index=False
+                )
+                
+                avg_confidence = result['Confidence'].mean()
+                logger.info(f"✓ Faculty {faculty}: {len(result)} courses categorized, avg confidence: {avg_confidence:.3f}")
+            else:
+                logger.warning(f"No results for faculty {faculty}")
+
+        except Exception as e:
+            logger.error(f"Failed to process faculty {faculty}: {e}")
 
     # -------------------------
     # Summary
     # -------------------------
-    print("\n🎉 Database BERTopic categorization demo complete!")
-    print("📊 Generated files:")
-    if not result1.empty:
-        print("  - results_pure.csv")
-    if not result2.empty:
-        print("  - results_guided.csv")
-    if not result3.empty:
-        print("  - results_hybrid.csv")
-
-    if not result2.empty:
-        avg_confidence = result2['Confidence'].mean()
-        print(f"\n📈 Average topic confidence (guided): {avg_confidence:.3f}")
-        print(f"📚 Total courses categorized (guided): {len(result2)}")
-        print(f"🏷️  Categories found (guided): {result2['Category'].nunique()}")
+    logger.info("\n🎉 Faculty-specific BERTopic categorization complete!")
+    logger.info("📊 Processing summary:")
+    logger.info(f"  - Non-FI faculties processed with Pure BERTopic: {len(other_faculties)}")
+    logger.info(f"  - FI faculty processed with Hybrid BERTopic: {len(fi_faculties)}")
+    logger.info("  - All results saved to database")
+    logger.info("  - CSV files generated for reference")
 
 
 if __name__ == "__main__":
