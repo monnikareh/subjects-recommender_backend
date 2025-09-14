@@ -231,28 +231,48 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
     
     return dynamic_threshold
 
+
 def compute_tshape(df, min_percentage=None):
     """Compute T-shape metrics from categorized subjects."""
     total_credits = df['Credits'].sum()
     category_credits = df.groupby('Category')['Credits'].sum().sort_values(ascending=False)
     category_percentages = category_credits / total_credits
-    num_categories = len(category_percentages)
+
+    # Exclude 'Uncategorized' when computing threshold/depth/breadth
+    filtered_category_credits = category_credits.drop("Uncategorized", errors="ignore")
+    filtered_category_percentages = filtered_category_credits / total_credits
+    num_categories = len(filtered_category_percentages)
 
     # Calculate dynamic threshold if not provided
     if min_percentage is None:
-        min_percentage = calculate_dynamic_threshold(category_percentages, total_credits, num_categories)
-    
-    logger.info(f"Using threshold: {min_percentage:.2f} for {num_categories} categories, {total_credits} total credits")
+        min_percentage = calculate_dynamic_threshold(
+            filtered_category_percentages, total_credits, num_categories
+        )
 
-    depth_categories = category_percentages[category_percentages >= min_percentage].index.tolist()
-    depth = category_credits[depth_categories].sum()
+    logger.info(
+        f"Using threshold: {min_percentage:.2f} for {num_categories} categories "
+        f"(excluding Uncategorized), {total_credits} total credits"
+    )
 
-    breadth_categories = [cat for cat in category_credits.index if cat not in depth_categories]
+    # Depth categories only from filtered categories
+    depth_categories = filtered_category_percentages[
+        filtered_category_percentages >= min_percentage
+        ].index.tolist()
+    depth = filtered_category_credits[depth_categories].sum()
+
+    # Breadth categories only from filtered categories
+    breadth_categories = [
+        cat for cat in filtered_category_credits.index if cat not in depth_categories
+    ]
     breadth = len(breadth_categories)
 
-    logger.info(f"T-shape results: {len(depth_categories)} depth categories, {breadth} breadth categories")
+    logger.info(
+        f"T-shape results: {len(depth_categories)} depth categories, {breadth} breadth categories "
+        f"(Uncategorized excluded from depth & breadth)"
+    )
 
     return depth, breadth, depth_categories, breadth_categories, category_percentages, min_percentage
+
 
 def plot_tshape_single(ax, depth_categories, breadth_categories, category_colors):
     """Plot a single T-shape visualization."""
@@ -430,7 +450,7 @@ def analyze_syllabus_database(syllabus_path,
     if faculty_filter:
         database_courses = [c for c in database_courses if c.faculty == faculty_filter]
         logger.info(f"Filtered to {len(database_courses)} courses from faculty '{faculty_filter}'")
-    
+
     if not database_courses:
         logger.error("No courses found in database")
         return {}
@@ -448,8 +468,8 @@ def analyze_syllabus_database(syllabus_path,
     print(f"Debug - DataFrame columns: {subjects_df.columns.tolist()}")
     print(f"Debug - Sample subjects: {subjects_df.head().to_dict('records')}")
     
-    depth, breadth, depth_categories, breadth_categories, category_percentages = compute_tshape(subjects_df)
-    
+    depth, breadth, depth_categories, breadth_categories, category_percentages, min_percentage = compute_tshape(subjects_df)
+
     # Debug: Check T-shape results
     print(f"Debug - T-shape results:")
     print(f"  depth: {depth}")
@@ -492,17 +512,18 @@ def analyze_syllabus_database(syllabus_path,
         "unmatched_subjects": subjects_df['Matched_Course_Code'].isna().sum()
     }
 
+
 # Example usage
 if __name__ == "__main__":
     try:
         # Test with a sample PDF
         pdf_path = "sylaby_abs_predmetu_mjmeuvtt.pdf"
-        
+
         if os.path.exists(pdf_path):
             results = analyze_syllabus_database(pdf_path)
-            print("\n" + "="*60)
+            print("\n" + "=" * 60)
             print("DATABASE-BASED T-SHAPE ANALYSIS RESULTS")
-            print("="*60)
+            print("=" * 60)
             print(f"Study field: {results.get('study_field', 'Unknown')}")
             print(f"Depth: {results.get('depth', 0)}")
             print(f"Breadth: {results.get('breadth', 0)}")
@@ -512,14 +533,16 @@ if __name__ == "__main__":
             print(f"Matched subjects: {results.get('matched_subjects', 0)}")
             print(f"Unmatched subjects: {results.get('unmatched_subjects', 0)}")
 
-            print("\nAnalysis complete! Check the generated PNG files for visualizations and CSV for the subjects table.")
+            print(
+                "\nAnalysis complete! Check the generated PNG files for visualizations and CSV for the subjects table.")
             print("\nTo see the T-shape plots interactively, use:")
             print("results = analyze_syllabus_database('sylaby_abs_predmetu_mjmeuvtt.pdf', interactive_plots=True)")
         else:
             print(f"PDF file not found: {pdf_path}")
             print("Please provide a valid PDF path or place the PDF in the current directory.")
-        
+
     except Exception as e:
         print(f"Error: {e}")
         import traceback
+
         traceback.print_exc()

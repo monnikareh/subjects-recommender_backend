@@ -146,7 +146,7 @@ class CourseSearch(BaseModel):
 
 # T-shape analysis models
 class SubjectData(BaseModel):
-    subject: str
+    name: str
     description: Optional[str] = None
     credits: int
 
@@ -340,22 +340,20 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         
         # Load courses from database
         logger.info("Loading courses from database for T-shape analysis")
-        database_courses = get_courses_from_database()
-        
-        if not database_courses:
-            raise HTTPException(status_code=500, detail="No courses found in database")
         
         # Apply faculty filter if provided
         if request.faculty_filter:
-            database_courses = [c for c in database_courses if c.faculty == request.faculty_filter]
-            logger.info(f"Filtered to {len(database_courses)} courses from faculty '{request.faculty_filter}'")
-        
-        # Convert request subjects to DataFrame format
+            database_courses = get_courses_from_database(request.faculty_filter)
+        else:
+            database_courses = get_courses_from_database()
+        if not database_courses:
+                raise HTTPException(status_code=500, detail="No courses found in database")
+
         import pandas as pd
         subjects_data = []
         for subject in request.subjects:
             subjects_data.append({
-                'Subject': subject.subject,
+                'Subject': subject.name,
                 'Description': subject.description or '',
                 'Credits': subject.credits
             })
@@ -365,11 +363,9 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         if subjects_df.empty:
             raise HTTPException(status_code=400, detail="No subjects provided for analysis")
         
-        # Categorize subjects using database
         logger.info(f"Starting database-based categorization for {len(subjects_df)} subjects")
         subjects_df = tshape_database.categorize_subjects_from_database(subjects_df, database_courses)
         
-        # Compute T-shape metrics (use dynamic threshold if not specified)
         depth, breadth, depth_categories, breadth_categories, category_percentages, threshold_used = tshape_database.compute_tshape(
             subjects_df, 
             min_percentage=request.min_percentage  # None will trigger dynamic calculation
