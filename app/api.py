@@ -21,6 +21,12 @@ import sys
 import os
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
+# Import simple recommender functions
+from app.recommender.simple_recommender import (
+    compute_targets, 
+    knapsack_recommendation
+)
+
 
 # Pydantic models for API responses
 class CourseResponse(BaseModel):
@@ -174,6 +180,29 @@ class TShapeResponse(BaseModel):
     total_subjects: int
     total_credits: int
     database_courses_used: int
+
+# Simple recommendation models
+class RecommendationRequest(BaseModel):
+    depth_categories: List[str]
+    breadth_categories: List[str]
+    current_credits: Optional[Dict[str, int]] = None
+    max_credits: int = 30
+    depth_ratio: float = 0.7
+    max_depth_cats: int = 4
+    study_type: Optional[str] = None
+    fields_of_study: Optional[List[str]] = None
+    completed_courses: Optional[List[str]] = None
+    faculty: Optional[str] = "FI"
+
+class RecommendationResponse(BaseModel):
+    recommended_courses: List[CourseResponse]
+    targets: Dict[str, int]
+    total_credits: int
+    total_recommended_credits: int
+    depth_categories: List[str]
+    breadth_categories: List[str]
+    depth_ratio: float
+    max_credits: int
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -426,6 +455,66 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         logger.error(f"T-shape analysis failed: {e}")
         raise HTTPException(status_code=500, detail=f"T-shape analysis failed: {str(e)}")
 
+@app.post("/recommendations/simple", response_model=RecommendationResponse)
+async def get_simple_recommendations(request: RecommendationRequest, db: Session = Depends(get_db)):
+    """
+    Get course recommendations using the simple knapsack-based recommender.
+    
+    This endpoint uses a T-shape approach to recommend courses based on:
+    - Depth categories (areas of specialization)
+    - Breadth categories (areas of general knowledge)
+    - Current credits in each category
+    - Study type and field preferences
+    - Prerequisites and completed courses
+    """
+    try:
+        logger.info(f"Starting simple recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
+        
+        # Set default current credits if not provided
+        current_credits = request.current_credits or {}
+        
+        # Compute target credits for each category
+        targets = compute_targets(
+            depth_categories=request.depth_categories,
+            breadth_categories=request.breadth_categories,
+            max_credits=request.max_credits,
+            depth_ratio=request.depth_ratio,
+            max_depth_cats=request.max_depth_cats
+        )
+        
+        # Convert completed courses to set
+        completed_courses = set(request.completed_courses) if request.completed_courses else set()
+        
+        # Get recommendations using knapsack optimization
+        recommended_courses = knapsack_recommendation(
+            current_credits=current_credits,
+            desired_targets=targets,
+            max_credits=request.max_credits,
+            study_type=request.study_type,
+            fields_of_study=request.fields_of_study,
+            completed_courses=completed_courses
+        )
+        
+        # Calculate total recommended credits
+        total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
+        
+        logger.info(f"Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
+        
+        return RecommendationResponse(
+            recommended_courses=recommended_courses,
+            targets=targets,
+            total_credits=request.max_credits,
+            total_recommended_credits=total_recommended_credits,
+            depth_categories=request.depth_categories,
+            breadth_categories=request.breadth_categories,
+            depth_ratio=request.depth_ratio,
+            max_credits=request.max_credits
+        )
+        
+    except Exception as e:
+        logger.error(f"Simple recommendation failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Simple recommendation failed: {str(e)}")
+
 @app.get("/")
 async def root():
     """Root endpoint with API information"""
@@ -443,6 +532,7 @@ async def root():
             "categories": "/categories",
             "course_by_code": "/courses/{course_code}",
             "tshape_analyze": "/tshape/analyze",
+            "simple_recommendations": "/recommendations/simple",
             "scheduler_status": "/scheduler/status",
             "trigger_update": "/scheduler/trigger-update",
             "trigger_cleanup": "/scheduler/trigger-cleanup"

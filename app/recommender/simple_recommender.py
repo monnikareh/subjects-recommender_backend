@@ -1,0 +1,204 @@
+import os
+import sys
+import pulp
+
+# Add project root to path for imports
+project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
+if project_root not in sys.path:
+    sys.path.append(project_root)
+
+from app.subjects_update.db.database import get_courses_from_database
+from app.subjects_update.db.models import Course
+from app.logger_definition import logger
+import pulp
+from collections import defaultdict
+
+def filter_and_score_courses(
+    courses, current_credits, desired_targets,
+    study_type=None, fields_of_study=None,
+    completed_courses=None
+):
+    """
+    Filter and score courses based on availability, study_type, fields_of_study,
+    prerequisites, and marginal gain towards targets.
+    """
+    if completed_courses is None:
+        completed_courses = set()
+
+    filtered_courses = []
+    scores = {}
+
+    for c in courses:
+        # --- Filtering ---
+        # Inside filter_and_score_courses, after other filtering
+        if c.category not in desired_targets:
+            continue
+
+        if c.is_offered != "Ano":
+            continue
+
+        # Study type filtering
+        if study_type and c.study_type:
+            allowed_types = {s.strip().lower() for s in c.study_type.split(",")}
+            if study_type.lower() not in allowed_types:
+                continue
+
+        # Fields of study filtering
+        if fields_of_study and c.fields_of_study:
+            allowed_fields = {s.strip() for s in c.fields_of_study.split(",")}
+            if not (set(fields_of_study) & allowed_fields):
+                continue
+
+        # Prerequisites filtering
+        if c.prerequisites:
+            prereqs = {p.strip() for p in c.prerequisites.split(",")}
+            if not prereqs.issubset(completed_courses):
+                continue
+
+        # --- Scoring (objective contribution) ---
+        cat = c.category
+        need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
+        marginal_gain = min(c.credits or 0, need)
+
+        score = marginal_gain
+
+        # Bonus for matching study_type
+        if study_type and c.study_type and study_type.lower() in c.study_type.lower():
+            score += 0.5
+
+        # Bonus for matching fields_of_study
+        if fields_of_study and c.fields_of_study:
+            if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
+                score += 0.5
+
+        scores[c.id] = score
+        filtered_courses.append(c)
+
+    return filtered_courses, scores
+
+def compute_targets(depth_categories, breadth_categories, max_credits,
+                    depth_ratio=0.7, max_depth_cats=4):
+    """Allocate desired credits per category based on T-shape ranking (depth & breadth)."""
+    depth_budget = int(max_credits * depth_ratio)
+    breadth_budget = max_credits - depth_budget
+
+    # --- Depth allocation ---
+    depth_cats = depth_categories[:max_depth_cats]
+    depth_weights = list(range(len(depth_cats), 0, -1))  # e.g. [3,2,1]
+    total_depth_w = sum(depth_weights)
+    depth_alloc = {
+        cat: int(depth_budget * (w / total_depth_w))
+        for cat, w in zip(depth_cats, depth_weights)
+    }
+
+    # --- Breadth allocation ---
+    breadth_weights = list(range(len(breadth_categories), 0, -1))  # e.g. [2,1]
+    total_breadth_w = sum(breadth_weights) if breadth_weights else 1
+    breadth_alloc = {
+        cat: int(breadth_budget * (w / total_breadth_w))
+        for cat, w in zip(breadth_categories, breadth_weights)
+    }
+
+    return {**depth_alloc, **breadth_alloc}
+
+def build_prereq_graph(courses):
+    """Build graph: course_code -> list of prereq codes."""
+    graph = defaultdict(list)
+    for c in courses:
+        if c.prerequisites:
+            prereq_ids = {p.strip() for p in c.prerequisites.split(",")}
+            for prereq in prereq_ids:
+                graph[c.course_code].append(prereq)
+    return graph
+
+
+def get_all_prereqs(course_code, graph, visited=None):
+    """Recursively collect all prerequisites for a course."""
+    if visited is None:
+        visited = set()
+    if course_code not in graph:
+        return set()
+    for prereq in graph[course_code]:
+        if prereq not in visited:
+            visited.add(prereq)
+            visited |= get_all_prereqs(prereq, graph, visited)
+    return visited
+
+
+def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
+                            study_type=None, fields_of_study=None, completed_courses=None):
+    courses = get_courses_from_database(faculty='FI')
+    completed_courses = completed_courses or set()
+
+    # --- Step 1: filter + score ---
+    courses, values = filter_and_score_courses(
+        courses, current_credits, desired_targets,
+        study_type=study_type,
+        fields_of_study=fields_of_study,
+        completed_courses=completed_courses
+    )
+
+    prob = pulp.LpProblem("course_selection", pulp.LpMaximize)
+    x = {c.id: pulp.LpVariable(f"x_{c.id}", cat="Binary") for c in courses}
+
+    # --- Step 2: objective ---
+    prob += pulp.lpSum(values[c.id] * x[c.id] for c in courses)
+
+    # --- Step 3: credit budget ---
+    prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits
+
+    # --- Step 4: prerequisite constraints with chains ---
+    graph = build_prereq_graph(courses)
+    added_prereqs = []  # store tuples of (course_code, prereq_code)
+
+    for c in courses:
+        if not c.prerequisites:
+            continue
+
+        # all prereqs (direct and indirect)
+        all_prereqs = get_all_prereqs(c.course_code, graph)
+
+        for prereq_code in all_prereqs:
+            # skip if already completed
+            if prereq_code in completed_courses:
+                continue
+
+            prereq_course = next((pc for pc in courses if pc.course_code == prereq_code), None)
+            if prereq_course:
+                # enforce: x_c <= x_prereq
+                prob += x[c.id] <= x[prereq_course.id]
+                added_prereqs.append((c.course_code, prereq_code))
+
+    # After building constraints, you can log or print
+    if added_prereqs:
+        print(f"Added {len(added_prereqs)} prerequisite constraints:")
+        for course, prereq in added_prereqs:
+            print(f"  - {course} requires {prereq}")
+    else:
+        print("No prerequisite constraints were added.")
+
+    # --- Step 5: solve ---
+    prob.solve(pulp.PULP_CBC_CMD(msg=False))
+
+    chosen = [c for c in courses if pulp.value(x[c.id]) == 1]
+    return chosen
+
+if __name__ == "__main__":
+    depth = ["Information & Society",
+             "Human-Computer Interaction & Graphic Design",
+             "Networks & Security"]
+    breadth = ["Research & Academic", "Information & Society"]
+
+    # Step 1: Compute weighted targets
+    targets = compute_targets(depth, breadth, max_credits=30, depth_ratio=0.7)
+
+    # Assume student has no prior credits
+    current_credits = {cat: 0 for cat in targets}
+
+    # Step 2: Optimize course selection
+    chosen = knapsack_recommendation(current_credits, targets, max_credits=30, study_type="magisterský navazující")
+
+    print("Targets:", targets)
+    print("Chosen courses:")
+    for course in chosen:
+        print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
