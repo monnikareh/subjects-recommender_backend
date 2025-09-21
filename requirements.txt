@@ -20,3 +20,5 @@ matplotlib~=3.7.0
 seaborn~=0.12.0
 umap-learn~=0.5.3
 PuLP~=2.7.0
+google-generativeai~=0.8.3
+faiss-cpu~=1.7.4

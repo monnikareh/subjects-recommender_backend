@@ -27,6 +27,11 @@ from app.recommender.simple_recommender import (
     knapsack_recommendation
 )
 
+# Import hybrid recommender functions
+from app.recommender.llm_recommender import (
+    tshape_knapsack_hybrid
+)
+
 
 # Pydantic models for API responses
 class CourseResponse(BaseModel):
@@ -203,6 +208,45 @@ class RecommendationResponse(BaseModel):
     breadth_categories: List[str]
     depth_ratio: float
     max_credits: int
+
+# Hybrid recommendation models
+class HybridRecommendationRequest(BaseModel):
+    depth_categories: List[str]
+    breadth_categories: List[str]
+    current_credits: Optional[Dict[str, int]] = None
+    max_credits: int = 30
+    study_type: Optional[str] = None
+    fields_of_study: Optional[List[str]] = None
+    completed_courses: Optional[List[str]] = None
+    faculty: Optional[str] = "FI"
+    semantic_interests: Optional[List[str]] = None
+    custom_categories: Optional[Dict[str, str]] = None
+    enhanced_categories: Optional[Dict[str, str]] = None  # Enhanced existing categories
+    hybrid_alpha: float = 0.7  # Weight for T-shape score
+    hybrid_beta: float = 0.3   # Weight for semantic similarity
+    fast_mode: bool = False
+    use_cache: bool = True
+
+class SemanticScore(BaseModel):
+    tshape_score: float
+    custom_score: float
+    enhanced_score: float
+    semantic_score: float
+    hybrid_score: float
+
+class HybridRecommendationResponse(BaseModel):
+    recommended_courses: List[CourseResponse]
+    score_map: Dict[int, float]
+    semantic_scores: Dict[int, SemanticScore]
+    filtered_count: int
+    total_candidates: int
+    depth_categories: List[str]
+    breadth_categories: List[str]
+    semantic_interests: Optional[List[str]] = None
+    custom_categories: Optional[Dict[str, str]] = None
+    enhanced_categories: Optional[Dict[str, str]] = None
+    hybrid_alpha: float
+    hybrid_beta: float
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -515,6 +559,121 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
         logger.error(f"Simple recommendation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Simple recommendation failed: {str(e)}")
 
+@app.post("/recommendations/hybrid", response_model=HybridRecommendationResponse)
+async def get_hybrid_recommendations(request: HybridRecommendationRequest, db: Session = Depends(get_db)):
+    """
+    Get course recommendations using the hybrid LLM + semantic similarity recommender.
+    
+    This endpoint combines:
+    - T-shape approach for structured category-based recommendations
+    - LLM-based course categorization and weighting
+    - Semantic similarity for custom interests and categories
+    - Vector embeddings for content-based matching
+    
+    Features:
+    - Custom categories with semantic matching (e.g., "Programming_C": "programming in C language")
+    - Enhanced categories for existing T-shape categories (e.g., "Business": "entrepreneurship, startups, management")
+    - Semantic interests for flexible querying (e.g., "I want to learn probabilistic ML")
+    - Hybrid scoring with configurable weights
+    - Fast mode for quick results
+    - Caching for improved performance
+    """
+    try:
+        logger.info(f"Starting hybrid recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
+        
+        # Set default current credits if not provided
+        current_credits = request.current_credits or {}
+        
+        # Convert completed courses to set
+        completed_courses = set(request.completed_courses) if request.completed_courses else set()
+        
+        # Convert depth and breadth categories to targets
+        depth_targets = {cat: 1.0 for cat in request.depth_categories}
+        breadth_targets = {cat: 1.0 for cat in request.breadth_categories}
+        
+        # Get hybrid recommendations
+        result = tshape_knapsack_hybrid(
+            current_credits=current_credits,
+            depth_targets=depth_targets,
+            breadth_targets=breadth_targets,
+            semantic_interests=request.semantic_interests,
+            custom_categories=request.custom_categories,
+            enhanced_categories=request.enhanced_categories,
+            max_credits=request.max_credits,
+            study_type=request.study_type,
+            fields_of_study=request.fields_of_study,
+            completed_courses=completed_courses,
+            faculty=request.faculty,
+            fast_mode=request.fast_mode,
+            use_cache=request.use_cache,
+            hybrid_alpha=request.hybrid_alpha,
+            hybrid_beta=request.hybrid_beta
+        )
+        
+        # Convert courses to response format
+        recommended_courses = []
+        for course in result["chosen_courses"]:
+            recommended_courses.append(CourseResponse(
+                id=course.id,
+                course_code=course.course_code,
+                course_name=course.course_name,
+                course_name_en=course.course_name_en,
+                course_name_en_short=course.course_name_en_short,
+                credits=course.credits,
+                semester=course.semester,
+                faculty=course.faculty,
+                study_form=course.study_form,
+                study_type=course.study_type,
+                completion=course.completion,
+                teachers=course.teachers,
+                guarantor=course.guarantor,
+                outline=course.outline,
+                outline_en=course.outline_en,
+                goals=course.goals,
+                goals_en=course.goals_en,
+                learning_outcomes=course.learning_outcomes,
+                learning_outcomes_en=course.learning_outcomes_en,
+                prerequisites=course.prerequisites,
+                prerequisites_text=course.prerequisites_text,
+                prerequisites_text_en=course.prerequisites_text_en,
+                fields_of_study=course.fields_of_study,
+                notes=course.notes,
+                is_offered=course.is_offered,
+                category=course.category
+            ))
+        
+        # Convert semantic scores to response format
+        semantic_scores = {}
+        for course_id, scores in result["semantic_scores"].items():
+            semantic_scores[course_id] = SemanticScore(
+                tshape_score=scores["tshape_score"],
+                custom_score=scores["custom_score"],
+                enhanced_score=scores["enhanced_score"],
+                semantic_score=scores["semantic_score"],
+                hybrid_score=scores["hybrid_score"]
+            )
+        
+        logger.info(f"Hybrid recommendation completed: {len(recommended_courses)} courses recommended")
+        
+        return HybridRecommendationResponse(
+            recommended_courses=recommended_courses,
+            score_map=result["score_map"],
+            semantic_scores=semantic_scores,
+            filtered_count=result["filtered_count"],
+            total_candidates=result["total_candidates"],
+            depth_categories=request.depth_categories,
+            breadth_categories=request.breadth_categories,
+            semantic_interests=request.semantic_interests,
+            custom_categories=request.custom_categories,
+            enhanced_categories=request.enhanced_categories,
+            hybrid_alpha=request.hybrid_alpha,
+            hybrid_beta=request.hybrid_beta
+        )
+        
+    except Exception as e:
+        logger.error(f"Hybrid recommendation failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Hybrid recommendation failed: {str(e)}")
+
 @app.get("/")
 async def root():
     """Root endpoint with API information"""
@@ -533,6 +692,7 @@ async def root():
             "course_by_code": "/courses/{course_code}",
             "tshape_analyze": "/tshape/analyze",
             "simple_recommendations": "/recommendations/simple",
+            "hybrid_recommendations": "/recommendations/hybrid (supports enhanced categories)",
             "scheduler_status": "/scheduler/status",
             "trigger_update": "/scheduler/trigger-update",
             "trigger_cleanup": "/scheduler/trigger-cleanup"

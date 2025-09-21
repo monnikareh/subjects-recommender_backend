@@ -6,10 +6,14 @@ import pickle
 from collections import defaultdict
 import logging
 from pathlib import Path
+import numpy as np
+from typing import List, Dict, Any, Optional, Tuple
 
 import pulp
 import requests
-from openai import OpenAI
+import google.generativeai as genai
+from sentence_transformers import SentenceTransformer
+import faiss
 
 from logger_definition import logger
 from subjects_update.db.database import get_courses_from_database
@@ -49,81 +53,28 @@ def save_to_cache(cache_key, weights):
     except Exception as e:
         logger.warning(f"Failed to save cache: {e}")
 
-# Configure OpenAI client for CERIT-SC Chat AI
-def get_openai_client():
-    """Get OpenAI client configured for CERIT-SC Chat AI."""
-    return OpenAI(
-        base_url="https://chat.ai.e-infra.cz/api",
-        api_key=os.getenv("E_INFRA_API_TOKEN"),
-    )
+# Configure Gemini client
+def get_gemini_client():
+    """Get Gemini client configured for free API."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY environment variable not set")
+    
+    genai.configure(api_key=api_key)
+    return genai.GenerativeModel('gemini-1.5-flash')
 
-def get_available_models():
-    """
-    Get available models from CERIT-SC Chat AI API.
-    Returns a list of model names.
-    """
-    try:
-        api_key = os.getenv("E_INFRA_API_TOKEN")
-        if not api_key:
-            logger.error("E_INFRA_API_TOKEN environment variable not set")
-            return []
-            
-        headers = {"Authorization": f"Bearer {api_key}"}
-        response = requests.get("https://chat.ai.e-infra.cz/api/models", headers=headers)
-        response.raise_for_status()
-        
-        data = response.json()
-        models = [model["id"] for model in data.get("data", [])]
-        logger.info(f"Available models: {models}")
-        return models
-        
-    except Exception as e:
-        logger.error(f"Error fetching available models: {e}")
-        return []
+# Initialize embedding model
+def get_embedding_model():
+    """Get the sentence transformer model for embeddings."""
+    return SentenceTransformer('all-MiniLM-L6-v2')
 
 def get_recommended_model():
     """
-    Get a recommended model from CERIT-SC Chat AI.
-    Prefers guaranteed models, falls back to experimental ones.
+    Get the recommended Gemini model.
     """
-    available_models = get_available_models()
-    
-    # Preferred guaranteed models (in order of preference)
-    guaranteed_models = [
-        "deepseek-r1:latest",
-        "gpt-oss-b120:latest", 
-        "qwen3-coder:latest",
-        "qwen2.5-coder:32b-instruct-q8_0"
-    ]
-    
-    # Check for guaranteed models first
-    for model in guaranteed_models:
-        if model in available_models:
-            logger.info(f"Using guaranteed model: {model}")
-            return model
-    
-    # Fall back to experimental models
-    experimental_models = [
-        "aya-expanse:latest",
-        "mistral-small-3.2:latest",
-        "phi-4:latest"
-    ]
-    
-    for model in experimental_models:
-        if model in available_models:
-            logger.info(f"Using experimental model: {model}")
-            return model
-    
-    # Fall back to any available model
-    if available_models:
-        logger.warning(f"No preferred models available, using: {available_models[0]}")
-        return available_models[0]
-    
-    # Ultimate fallback
-    logger.error("No models available, using default")
-    return "deepseek-r1:latest"
+    return "gemini-1.5-flash"
 
-def get_course_weights_llm_batch(courses, depth_cats, breadth_cats, model_name="deepseek-r1:latest", batch_size=10, use_cache=True):
+def get_course_weights_llm_batch(courses, depth_cats, breadth_cats, model_name="gemini-1.5-flash", batch_size=10, use_cache=True):
     """
     Ask LLM to assign relevance weights for multiple courses in batches.
     Much more efficient than individual requests. Uses caching for even better performance.
@@ -177,16 +128,17 @@ Output strictly in JSON like:
 """
 
         try:
-            # Use OpenAI client for CERIT-SC Chat AI
-            client = get_openai_client()
+            # Use Gemini client
+            client = get_gemini_client()
             
-            response = client.chat.completions.create(
-                model=model_name,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=0.2,
+            response = client.generate_content(
+                prompt,
+                generation_config=genai.types.GenerationConfig(
+                    temperature=0.2,
+                )
             )
             
-            content = response.choices[0].message.content
+            content = response.text
 
             try:
                 # Clean up the response - remove markdown code blocks if present
@@ -226,12 +178,153 @@ Output strictly in JSON like:
 
     return all_weights
 
-def get_course_weights_llm(course, depth_cats, breadth_cats, model_name="deepseek-r1:latest"):
+def get_course_weights_llm(course, depth_cats, breadth_cats, model_name="gemini-1.5-flash"):
     """
     Legacy function for single course - kept for compatibility.
     """
     return get_course_weights_llm_batch([course], depth_cats, breadth_cats, model_name, 1)[course.id]
 
+
+# -------------------------
+# Embedding and Vector Database functionality
+# -------------------------
+
+class CourseEmbeddingManager:
+    """Manages course embeddings and vector similarity search."""
+    
+    def __init__(self, embedding_model_name='all-MiniLM-L6-v2'):
+        self.embedding_model = SentenceTransformer(embedding_model_name)
+        self.index = None
+        self.course_ids = []
+        self.course_texts = []
+        self.embeddings = None
+        
+    def create_course_text(self, course) -> str:
+        """Create a comprehensive text representation of a course."""
+        text_parts = [
+            course.course_name or "",
+            course.course_name_en or "",
+            course.outline or "",
+            course.outline_en or "",
+            course.goals or "",
+            course.goals_en or "",
+            course.learning_outcomes or "",
+            course.learning_outcomes_en or "",
+            course.prerequisites_text or "",
+            course.prerequisites_text_en or "",
+            course.notes or "",
+            course.category or ""
+        ]
+        return " ".join(filter(None, text_parts))
+    
+    def build_embeddings_index(self, courses: List[Any]) -> None:
+        """Build FAISS index for course embeddings."""
+        logger.info(f"Building embeddings index for {len(courses)} courses")
+        
+        self.course_ids = []
+        self.course_texts = []
+        
+        # Prepare course texts
+        for course in courses:
+            course_text = self.create_course_text(course)
+            self.course_texts.append(course_text)
+            self.course_ids.append(course.id)
+        
+        # Generate embeddings
+        logger.info("Generating embeddings...")
+        self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
+        
+        # Build FAISS index
+        dimension = self.embeddings.shape[1]
+        self.index = faiss.IndexFlatIP(dimension)  # Inner product for cosine similarity
+        
+        # Normalize embeddings for cosine similarity
+        faiss.normalize_L2(self.embeddings)
+        self.index.add(self.embeddings)
+        
+        logger.info(f"Built FAISS index with {self.index.ntotal} vectors of dimension {dimension}")
+    
+    def search_similar_courses(self, query: str, k: int = 10) -> List[Tuple[int, float]]:
+        """Search for courses similar to the query text."""
+        if self.index is None:
+            raise ValueError("Index not built. Call build_embeddings_index first.")
+        
+        # Generate query embedding
+        query_embedding = self.embedding_model.encode([query])
+        faiss.normalize_L2(query_embedding)
+        
+        # Search
+        scores, indices = self.index.search(query_embedding, k)
+        
+        # Return course IDs and similarity scores
+        results = []
+        for i, (score, idx) in enumerate(zip(scores[0], indices[0])):
+            if idx < len(self.course_ids):  # Valid index
+                results.append((self.course_ids[idx], float(score)))
+        
+        return results
+    
+    def get_course_embedding(self, course_id: int) -> Optional[np.ndarray]:
+        """Get embedding for a specific course."""
+        if self.index is None:
+            return None
+        
+        try:
+            idx = self.course_ids.index(course_id)
+            return self.embeddings[idx]
+        except ValueError:
+            return None
+
+# Global embedding manager instance
+_embedding_manager = None
+
+def get_embedding_manager() -> CourseEmbeddingManager:
+    """Get or create the global embedding manager."""
+    global _embedding_manager
+    if _embedding_manager is None:
+        _embedding_manager = CourseEmbeddingManager()
+    return _embedding_manager
+
+def compute_semantic_similarity(course_text: str, interest_text: str) -> float:
+    """Compute semantic similarity between course text and interest text."""
+    # Use the global embedding manager to avoid reloading the model
+    embedding_manager = get_embedding_manager()
+    
+    # Generate embeddings
+    course_embedding = embedding_manager.embedding_model.encode([course_text])
+    interest_embedding = embedding_manager.embedding_model.encode([interest_text])
+    
+    # Compute cosine similarity
+    similarity = np.dot(course_embedding[0], interest_embedding[0]) / (
+        np.linalg.norm(course_embedding[0]) * np.linalg.norm(interest_embedding[0])
+    )
+    
+    return float(similarity)
+
+def compute_semantic_similarities_batch(course_texts: List[str], interest_texts: List[str]) -> List[List[float]]:
+    """Compute semantic similarities between multiple course texts and interest texts in batch."""
+    embedding_manager = get_embedding_manager()
+    
+    # Generate embeddings for all texts at once
+    all_texts = course_texts + interest_texts
+    all_embeddings = embedding_manager.embedding_model.encode(all_texts)
+    
+    # Split embeddings
+    course_embeddings = all_embeddings[:len(course_texts)]
+    interest_embeddings = all_embeddings[len(course_texts):]
+    
+    # Compute cosine similarities
+    similarities = []
+    for course_emb in course_embeddings:
+        course_similarities = []
+        for interest_emb in interest_embeddings:
+            similarity = np.dot(course_emb, interest_emb) / (
+                np.linalg.norm(course_emb) * np.linalg.norm(interest_emb)
+            )
+            course_similarities.append(float(similarity))
+        similarities.append(course_similarities)
+    
+    return similarities
 
 # -------------------------
 # Prereq graph helpers (same as yours)
@@ -260,7 +353,192 @@ def get_all_prereqs(course_code, graph, visited=None):
     return visited
 
 # -------------------------
-# Scoring & filter function (uses LLM weights)
+# Hybrid Scoring & filter function (uses LLM weights + semantic similarity)
+# -------------------------
+
+def filter_and_score_courses_hybrid(
+    courses,
+    current_credits,
+    depth_targets,
+    breadth_targets,
+    study_type=None,
+    fields_of_study=None,
+    completed_courses=None,
+    model_name="gemini-1.5-flash",
+    batch_size=10,
+    use_cache=True,
+    fast_mode=False,
+    semantic_interests=None,
+    alpha=0.7,  # Weight for T-shape score
+    beta=0.3,  # Weight for semantic similarity
+    custom_categories=None,
+    enhanced_categories=None  # New parameter for enhanced existing categories
+):
+    """
+    Hybrid filter and score courses using both T-shape scoring and semantic similarity.
+    
+    Args:
+        semantic_interests: List of interest strings for semantic matching
+        alpha: Weight for T-shape score (0-1)
+        beta: Weight for semantic similarity (0-1), should sum to 1 with alpha
+        custom_categories: Dict of custom category names to interest descriptions
+        enhanced_categories: Dict of existing category names to additional context descriptions
+                            e.g., {"Business": "entrepreneurship, startups, management, marketing"}
+    """
+    if completed_courses is None:
+        completed_courses = set()
+    
+    if semantic_interests is None:
+        semantic_interests = []
+    
+    if custom_categories is None:
+        custom_categories = {}
+    
+    if enhanced_categories is None:
+        enhanced_categories = {}
+    
+    desired_targets = {**depth_targets, **breadth_targets}
+    
+    # Add custom categories to targets
+    for cat_name, interest_desc in custom_categories.items():
+        desired_targets[cat_name] = 1.0  # Default weight for custom categories
+    
+    # Filter courses first
+    offered_courses = [c for c in courses if c.is_offered == "Ano"]
+    
+    if fast_mode:
+        # Fast mode: only process top 50 most relevant courses by name matching
+        logger.info(f"Fast mode: Processing top 50 courses out of {len(offered_courses)}")
+        target_keywords = list(depth_targets.keys()) + list(breadth_targets.keys()) + list(custom_categories.keys()) + list(enhanced_categories.keys())
+        
+        # Simple keyword matching for fast filtering
+        scored_courses = []
+        for course in offered_courses:
+            score = 0
+            course_text = f"{course.course_name} {course.outline} {course.goals} {course.learning_outcomes}".lower()
+            for keyword in target_keywords:
+                if keyword.lower() in course_text:
+                    score += 1
+            scored_courses.append((score, course))
+        
+        # Sort by relevance and take top 50
+        scored_courses.sort(key=lambda x: x[0], reverse=True)
+        offered_courses = [course for _, course in scored_courses[:50]]
+        logger.info(f"Fast mode: Selected {len(offered_courses)} most relevant courses")
+    
+    logger.info(f"Processing {len(offered_courses)} offered courses in batches of {batch_size}")
+    
+    # Get LLM weights for all courses in batches
+    llm_weights = get_course_weights_llm_batch(
+        offered_courses, depth_targets, breadth_targets, model_name, batch_size, use_cache
+    )
+    
+    # Build embeddings index for semantic similarity
+    embedding_manager = get_embedding_manager()
+    embedding_manager.build_embeddings_index(offered_courses)
+    
+    # Pre-compute all course texts and interest texts for batch processing
+    course_texts = [embedding_manager.create_course_text(c) for c in offered_courses]
+    
+    # Collect all unique interest texts
+    all_interest_texts = []
+    if semantic_interests:
+        all_interest_texts.extend(semantic_interests)
+    if custom_categories:
+        all_interest_texts.extend(custom_categories.values())
+    if enhanced_categories:
+        all_interest_texts.extend(enhanced_categories.values())
+    
+    # Remove duplicates while preserving order
+    unique_interest_texts = list(dict.fromkeys(all_interest_texts))
+    
+    # Compute all similarities in batch if we have interest texts
+    if unique_interest_texts:
+        logger.info(f"Computing semantic similarities for {len(offered_courses)} courses and {len(unique_interest_texts)} interest texts")
+        batch_similarities = compute_semantic_similarities_batch(course_texts, unique_interest_texts)
+        
+        # Create mapping from interest text to index
+        interest_to_idx = {text: idx for idx, text in enumerate(unique_interest_texts)}
+    else:
+        batch_similarities = None
+        interest_to_idx = {}
+
+    # Now score courses using hybrid approach
+    filtered_courses = []
+    score_map = {}
+    semantic_scores = {}
+
+    for i, c in enumerate(offered_courses):
+        # T-shape score (existing logic)
+        tshape_score = 0
+        weights = llm_weights.get(c.id, {"depth": {}, "breadth": {}})
+        
+        # Depth categories
+        for cat, w in weights.get("depth", {}).items():
+            need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
+            tshape_score += w * min(c.credits or 0, need)
+
+        # Breadth categories
+        for cat, w in weights.get("breadth", {}).items():
+            need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
+            tshape_score += w * min(c.credits or 0, need)
+        
+        # Custom categories (semantic matching)
+        custom_score = 0
+        if custom_categories and batch_similarities is not None:
+            for cat_name, interest_desc in custom_categories.items():
+                if interest_desc in interest_to_idx:
+                    similarity = batch_similarities[i][interest_to_idx[interest_desc]]
+                    need = max(0, desired_targets.get(cat_name, 0) - current_credits.get(cat_name, 0))
+                    custom_score += similarity * min(c.credits or 0, need)
+        
+        # Enhanced categories (semantic matching for existing categories)
+        enhanced_score = 0
+        if enhanced_categories and batch_similarities is not None:
+            for cat_name, additional_context in enhanced_categories.items():
+                # Only apply if this category is in our targets
+                if cat_name in desired_targets and additional_context in interest_to_idx:
+                    similarity = batch_similarities[i][interest_to_idx[additional_context]]
+                    need = max(0, desired_targets.get(cat_name, 0) - current_credits.get(cat_name, 0))
+                    enhanced_score += similarity * min(c.credits or 0, need)
+        
+        # Semantic similarity score
+        semantic_score = 0
+        if semantic_interests and batch_similarities is not None:
+            for interest in semantic_interests:
+                if interest in interest_to_idx:
+                    similarity = batch_similarities[i][interest_to_idx[interest]]
+                    semantic_score += similarity
+        
+        # Normalize semantic score
+        if semantic_interests:
+            semantic_score = semantic_score / len(semantic_interests)
+        
+        # Hybrid score
+        hybrid_score = alpha * (tshape_score + custom_score + enhanced_score) + beta * semantic_score
+        
+        # Optionally add study_type / fields_of_study bonuses
+        if study_type and c.study_type and study_type.lower() in c.study_type.lower():
+            hybrid_score += 0.5
+        if fields_of_study and c.fields_of_study:
+            if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
+                hybrid_score += 0.5
+
+        if hybrid_score > 0:
+            score_map[c.id] = hybrid_score
+            semantic_scores[c.id] = {
+                'tshape_score': tshape_score,
+                'custom_score': custom_score,
+                'enhanced_score': enhanced_score,
+                'semantic_score': semantic_score,
+                'hybrid_score': hybrid_score
+            }
+            filtered_courses.append(c)
+
+    return filtered_courses, score_map, llm_weights, semantic_scores
+
+# -------------------------
+# Legacy Scoring & filter function (uses LLM weights only)
 # -------------------------
 def filter_and_score_courses_llm(
     courses,
@@ -357,12 +635,15 @@ def tshape_knapsack_with_llm(current_credits,
                              max_credits=30,
                              study_type=None, fields_of_study=None, completed_courses=None,
                              alpha=1.0, beta=1.0, gamma=1.0, delta=1.0, epsilon=0.1, zeta=0.1,
-                             faculty="FI", model_name=None, batch_size=10, use_cache=True, fast_mode=False):
+                             faculty="FI", model_name=None, batch_size=10, use_cache=True, fast_mode=False,
+                             semantic_interests=None, custom_categories=None, enhanced_categories=None, 
+                             hybrid_alpha=0.7, hybrid_beta=0.3):
     """
-    Main orchestrator:
+    Main orchestrator with hybrid approach:
       - loads courses from DB
       - computes LLM soft-weights for each course w.r.t. requested categories
-      - filters & scores courses
+      - computes semantic similarity scores for custom interests
+      - filters & scores courses using hybrid approach
       - builds knapsack with prerequisite chain constraints
       - solves and returns chosen courses
     """
@@ -378,9 +659,9 @@ def tshape_knapsack_with_llm(current_credits,
 
     courses = get_courses_from_database(faculty=faculty)
 
-    # Filter and compute scores using LLM-derived weights
+    # Use hybrid filtering and scoring
     weights = {"alpha":alpha, "beta":beta, "gamma":gamma, "delta":delta, "epsilon":epsilon, "zeta":zeta}
-    filtered_courses, scores, llm_weights = filter_and_score_courses_llm(
+    filtered_courses, scores, llm_weights, semantic_scores = filter_and_score_courses_hybrid(
         courses,
         current_credits,
         depth_targets,
@@ -391,7 +672,12 @@ def tshape_knapsack_with_llm(current_credits,
         model_name=model_name,
         batch_size=batch_size,
         use_cache=use_cache,
-        fast_mode=fast_mode
+        fast_mode=fast_mode,
+        semantic_interests=semantic_interests,
+        custom_categories=custom_categories,
+        enhanced_categories=enhanced_categories,
+        alpha=hybrid_alpha,
+        beta=hybrid_beta
     )
 
     # Build pulp problem
@@ -434,6 +720,7 @@ def tshape_knapsack_with_llm(current_credits,
         "chosen_courses": chosen,
         "score_map": scores,
         "llm_weights": llm_weights,
+        "semantic_scores": semantic_scores,
         "filtered_count": len(filtered_courses),
         "total_candidates": len(courses)
     }
@@ -453,6 +740,30 @@ def tshape_knapsack_fast(current_credits, depth_targets, breadth_targets, **kwar
         **kwargs
     )
 
+def tshape_knapsack_hybrid(current_credits, depth_targets, breadth_targets, 
+                          semantic_interests=None, custom_categories=None, enhanced_categories=None, **kwargs):
+    """
+    Hybrid recommender that combines T-shape scoring with semantic similarity.
+    
+    Args:
+        current_credits: Current credits per category
+        depth_targets: Depth category targets
+        breadth_targets: Breadth category targets
+        semantic_interests: List of interest strings for semantic matching
+        custom_categories: Dict of custom category names to interest descriptions
+        enhanced_categories: Dict of existing category names to additional context descriptions
+        **kwargs: Additional arguments passed to main function
+    """
+    return tshape_knapsack_with_llm(
+        current_credits=current_credits,
+        depth_targets=depth_targets,
+        breadth_targets=breadth_targets,
+        semantic_interests=semantic_interests,
+        custom_categories=custom_categories,
+        enhanced_categories=enhanced_categories,
+        **kwargs
+    )
+
 # -------------------------
 # Example usage (not executed automatically)
 # -------------------------
@@ -465,20 +776,53 @@ if __name__ == "__main__":
     breadth_targets = dict(breadth_list)
     current_credits = {cat: 0 for cat in list(depth_targets.keys()) + list(breadth_targets.keys())}
 
-    result = tshape_knapsack_with_llm(
+    # Example with hybrid approach
+    semantic_interests = [
+        "I want to learn more about probabilistic machine learning",
+        "I'm interested in computer vision and image processing"
+    ]
+    
+    custom_categories = {
+        "Programming_C": "programming in C language, systems programming, low-level programming",
+        "Data_Visualization": "data visualization, charts, graphs, interactive dashboards"
+    }
+    
+    # Enhanced categories - add more context to existing categories
+    enhanced_categories = {
+        "Business": "entrepreneurship, startups, management, marketing, finance, strategy",
+        "AI": "machine learning, deep learning, neural networks, computer vision, NLP"
+    }
+
+    result = tshape_knapsack_hybrid(
         current_credits=current_credits,
         depth_targets=depth_targets,
         breadth_targets=breadth_targets,
+        semantic_interests=semantic_interests,
+        custom_categories=custom_categories,
+        enhanced_categories=enhanced_categories,
         max_credits=30,
         study_type="magisterský navazující",
         fields_of_study=None,
         completed_courses=set(),
         alpha=1.0, beta=0.8, gamma=0.5, delta=1.0, epsilon=0.05, zeta=0.2,
         faculty="FI",
-        model_name=None  # Will auto-select best available model
+        model_name=None,  # Will auto-select best available model
+        hybrid_alpha=0.7,  # 70% T-shape score
+        hybrid_beta=0.3    # 30% semantic similarity
     )
 
-    print("Chosen:", [f"{c.course_code} ({c.credits}) - {c.course_name}" for c in result["chosen_courses"]])
-    # Optional: inspect LLM weights for a few courses:
-    for cid, w in list(result["llm_weights"].items())[:5]:
-        print("Course", cid, "weights:", w)
+    print("Chosen courses:")
+    for c in result["chosen_courses"]:
+        print(f"- {c.course_code} ({c.credits}) - {c.course_name}")
+    
+    print("\nSemantic scores for chosen courses:")
+    for c in result["chosen_courses"][:3]:  # Show first 3
+        if c.id in result["semantic_scores"]:
+            scores = result["semantic_scores"][c.id]
+            print(f"Course {c.course_code}:")
+            print(f"  T-shape score: {scores['tshape_score']:.3f}")
+            print(f"  Custom score: {scores['custom_score']:.3f}")
+            print(f"  Enhanced score: {scores['enhanced_score']:.3f}")
+            print(f"  Semantic score: {scores['semantic_score']:.3f}")
+            print(f"  Hybrid score: {scores['hybrid_score']:.3f}")
+            print()
