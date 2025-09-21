@@ -731,10 +731,19 @@ async def get_guarantors(db: Session = Depends(get_db)):
     guarantors = db.query(Course.guarantor).distinct().filter(Course.guarantor.isnot(None)).all()
     return [guarantor[0] for guarantor in guarantors if guarantor[0]]
 
+
 @app.get("/categories")
-async def get_categories(db: Session = Depends(get_db)):
-    """Get list of all course categories"""
-    categories = db.query(Course.category).distinct().filter(Course.category.isnot(None)).all()
+async def get_categories(
+        faculty: Optional[str] = Query(None, description="Filter by faculty"),
+        db: Session = Depends(get_db)
+):
+    """Get list of all course categories (optionally filtered by faculty)"""
+    query = db.query(Course.category).distinct().filter(Course.category.isnot(None))
+
+    if faculty:
+        query = query.filter(Course.faculty == faculty)
+
+    categories = query.all()
     return [category[0] for category in categories if category[0]]
 
 if __name__ == "__main__":
