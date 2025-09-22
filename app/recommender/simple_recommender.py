@@ -1,6 +1,5 @@
 import os
 import sys
-import pulp
 
 # Add project root to path for imports
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
@@ -8,8 +7,6 @@ if project_root not in sys.path:
     sys.path.append(project_root)
 
 from app.subjects_update.db.database import get_courses_from_database
-from app.subjects_update.db.models import Course
-from app.logger_definition import logger
 import pulp
 from collections import defaultdict
 
@@ -29,19 +26,25 @@ def filter_and_score_courses(
     scores = {}
 
     for c in courses:
-        # --- Filtering ---
-        # Inside filter_and_score_courses, after other filtering
+        if c.course_code in completed_courses:
+            continue
+
         if c.category not in desired_targets:
             continue
 
         if c.is_offered != "Ano":
             continue
 
-        # Study type filtering
+        # Skip courses with 0 or None credits
+        if not c.credits or c.credits <= 0:
+            continue
+
+        # Study type filtering - only filter if course has study_type and it doesn't match
         if study_type and c.study_type:
             allowed_types = {s.strip().lower() for s in c.study_type.split(",")}
             if study_type.lower() not in allowed_types:
                 continue
+        # If study_type is None, allow the course (it's available for all study types)
 
         # Fields of study filtering
         if fields_of_study and c.fields_of_study:
@@ -50,17 +53,20 @@ def filter_and_score_courses(
                 continue
 
         # Prerequisites filtering
-        if c.prerequisites:
+        '''if c.prerequisites:
             prereqs = {p.strip() for p in c.prerequisites.split(",")}
             if not prereqs.issubset(completed_courses):
                 continue
+                '''
 
         # --- Scoring (objective contribution) ---
+        # tu v tejto scoring casti by som mohla pouzit llm na to, ako moc ten predmet prispieva do kategorie a podla toho pridat hodnotenie
         cat = c.category
         need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
         marginal_gain = min(c.credits or 0, need)
 
-        score = marginal_gain
+        # Base score is the marginal gain, but give a small base score even if 0
+        score = marginal_gain if marginal_gain > 0 else 0.1
 
         # Bonus for matching study_type
         if study_type and c.study_type and study_type.lower() in c.study_type.lower():
@@ -72,34 +78,72 @@ def filter_and_score_courses(
                 score += 0.5
 
         scores[c.id] = score
+        # Include all courses that match the category criteria, regardless of score
         filtered_courses.append(c)
 
     return filtered_courses, scores
 
 def compute_targets(depth_categories, breadth_categories, max_credits,
                     depth_ratio=0.7, max_depth_cats=4):
-    """Allocate desired credits per category based on T-shape ranking (depth & breadth)."""
-    depth_budget = int(max_credits * depth_ratio)
-    breadth_budget = max_credits - depth_budget
-
-    # --- Depth allocation ---
+    """Allocate credits where depth categories always get more than breadth, based on position."""
+    # Limit depth categories
     depth_cats = depth_categories[:max_depth_cats]
-    depth_weights = list(range(len(depth_cats), 0, -1))  # e.g. [3,2,1]
-    total_depth_w = sum(depth_weights)
-    depth_alloc = {
-        cat: int(depth_budget * (w / total_depth_w))
-        for cat, w in zip(depth_cats, depth_weights)
-    }
-
-    # --- Breadth allocation ---
-    breadth_weights = list(range(len(breadth_categories), 0, -1))  # e.g. [2,1]
-    total_breadth_w = sum(breadth_weights) if breadth_weights else 1
-    breadth_alloc = {
-        cat: int(breadth_budget * (w / total_breadth_w))
-        for cat, w in zip(breadth_categories, breadth_weights)
-    }
-
-    return {**depth_alloc, **breadth_alloc}
+    
+    # Create combined list: all depth categories first, then all breadth categories
+    all_categories = depth_cats + breadth_categories
+    
+    # Create weights where depth categories get higher base weights than breadth
+    # Use a more balanced approach with larger weight differences
+    depth_count = len(depth_cats)
+    breadth_count = len(breadth_categories)
+    
+    # Create weights with larger gaps between depth and breadth
+    # Depth categories get weights: 10, 8, 6, ... (if 3 depth categories)
+    # Breadth categories get weights: 4, 2, ... (if 2 breadth categories)
+    weights = []
+    
+    # Depth categories get higher weights (10, 8, 6, ...)
+    for i in range(depth_count):
+        weights.append(10 - i * 2)  # 10, 8, 6, 4, 2, ...
+    
+    # Breadth categories get lower weights (4, 2, ...)
+    for i in range(breadth_count):
+        weights.append(4 - i * 2)  # 4, 2, 0, -2, ... but we'll ensure minimum
+    
+    # Ensure all weights are positive and at least 1
+    min_weight = min(weights) if weights else 1
+    if min_weight < 1:
+        weights = [w - min_weight + 1 for w in weights]
+    
+    # Allocate credits proportionally
+    total_weight = sum(weights)
+    alloc = {}
+    
+    for cat, weight in zip(all_categories, weights):
+        alloc[cat] = int(max_credits * (weight / total_weight))
+    
+    # Ensure every category gets at least 2 credits (more reasonable minimum)
+    for cat in all_categories:
+        if alloc[cat] < 2:
+            alloc[cat] = 2
+    
+    # Adjust if we exceeded max_credits due to minimum guarantees
+    total_allocated = sum(alloc.values())
+    if total_allocated > max_credits:
+        # Proportionally reduce all allocations while maintaining minimums
+        remaining_credits = max_credits - len(all_categories) * 2  # Reserve 2 per category
+        if remaining_credits > 0:
+            # Redistribute remaining credits proportionally
+            total_weight = sum(weights)
+            for cat, weight in zip(all_categories, weights):
+                additional = int(remaining_credits * (weight / total_weight))
+                alloc[cat] = 2 + additional
+        else:
+            # If not enough credits, give minimum to all
+            for cat in all_categories:
+                alloc[cat] = 2
+    
+    return alloc
 
 def build_prereq_graph(courses):
     """Build graph: course_code -> list of prereq codes."""
@@ -125,7 +169,7 @@ def get_all_prereqs(course_code, graph, visited=None):
     return visited
 
 
-def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
+def knapsack_recommendation(current_credits, desired_targets, max_credits,
                             study_type=None, fields_of_study=None, completed_courses=None):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
@@ -169,6 +213,29 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
                 prob += x[c.id] <= x[prereq_course.id]
                 added_prereqs.append((c.course_code, prereq_code))
 
+    # --- Step 5: Category usage constraints - ensure every category is used ---
+    # Group courses by category
+    courses_by_category = {}
+    for c in courses:
+        if c.category not in courses_by_category:
+            courses_by_category[c.category] = []
+        courses_by_category[c.category].append(c)
+
+    # Add constraint: at least one course from each target category (if available)
+    for category in desired_targets.keys():
+        if category in courses_by_category and courses_by_category[category]:
+            # At least one course from this category must be selected
+            prob += pulp.lpSum(x[c.id] for c in courses_by_category[category]) >= 1
+        else:
+            print(f"Warning: No courses available in category '{category}' - skipping constraint")
+
+    # Add constraint: maximum credits per category (respect target limits)
+    for category in desired_targets.keys():
+        if category in courses_by_category and courses_by_category[category]:
+            target_credits = desired_targets[category]
+            # Sum of credits for courses in this category should not exceed target
+            prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses_by_category[category]) <= target_credits
+
     # After building constraints, you can log or print
     if added_prereqs:
         print(f"Added {len(added_prereqs)} prerequisite constraints:")
@@ -177,7 +244,9 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     else:
         print("No prerequisite constraints were added.")
 
-    # --- Step 5: solve ---
+    print(f"Added category usage constraints for {len(desired_targets)} categories")
+
+    # --- Step 6: solve ---
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
 
     chosen = [c for c in courses if pulp.value(x[c.id]) == 1]
@@ -187,18 +256,45 @@ if __name__ == "__main__":
     depth = ["Information & Society",
              "Human-Computer Interaction & Graphic Design",
              "Networks & Security"]
-    breadth = ["Research & Academic", "Information & Society"]
+    breadth = ["Research & Academic", "Machine Learning & AI"]
 
     # Step 1: Compute weighted targets
-    targets = compute_targets(depth, breadth, max_credits=30, depth_ratio=0.7)
+    targets = compute_targets(depth, breadth, max_credits=35, depth_ratio=0.7)
 
     # Assume student has no prior credits
     current_credits = {cat: 0 for cat in targets}
 
-    # Step 2: Optimize course selection
-    chosen = knapsack_recommendation(current_credits, targets, max_credits=30, study_type="magisterský navazující")
+    print("=== Credit Distribution ===")
+    print(f"Total credits to distribute: 30")
+    print(f"Depth categories: {depth}")
+    print(f"Breadth categories: {breadth}")
+    print(f"Target credits per category: {targets}")
+    print()
 
-    print("Targets:", targets)
-    print("Chosen courses:")
-    for course in chosen:
-        print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+    # Step 2: Optimize course selection
+    chosen = knapsack_recommendation(current_credits, targets, 35)
+
+    print("\n=== Selected Courses ===")
+    if chosen:
+        # Group chosen courses by category
+        chosen_by_category = {}
+        total_credits = 0
+        for course in chosen:
+            if course.category not in chosen_by_category:
+                chosen_by_category[course.category] = []
+            chosen_by_category[course.category].append(course)
+            total_credits += course.credits or 0
+
+        for category in targets.keys():
+            if category in chosen_by_category:
+                category_credits = sum(c.credits or 0 for c in chosen_by_category[category])
+                print(f"\n{category} ({category_credits} credits):")
+                for course in chosen_by_category[category]:
+                    print(f"  - {course.course_code}: {course.course_name} ({course.credits} ECTS)")
+            else:
+                print(f"\n{category}: No courses selected (constraint may be infeasible)")
+
+        print(f"\nTotal selected courses: {len(chosen)}")
+        print(f"Total credits: {total_credits}")
+    else:
+        print("No courses selected - the problem may be infeasible with current constraints")
