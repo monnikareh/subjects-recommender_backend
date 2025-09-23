@@ -88,7 +88,7 @@ def filter_and_score_courses(
 
 
 def compute_targets(depth_categories, breadth_categories, max_credits,
-                    depth_ratio=0.7, max_depth_cats=4):
+                    max_depth_cats=4):
     """Allocate credits where depth categories always get more than breadth, based on position."""
     # Limit depth categories
     depth_cats = depth_categories[:max_depth_cats]
@@ -263,7 +263,7 @@ if __name__ == "__main__":
     breadth = ["Algorithms & Theory & Logic", "Machine Learning & AI"]
 
     # Step 1: Compute weighted targets
-    targets = compute_targets(depth, breadth, max_credits=35, depth_ratio=0.7)
+    targets = compute_targets(depth, breadth, max_credits=35)
 
     # Assume student has no prior credits
     current_credits = {cat: 0 for cat in targets}

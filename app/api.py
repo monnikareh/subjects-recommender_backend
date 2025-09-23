@@ -1,33 +1,30 @@
-from fastapi import FastAPI, HTTPException, Query, Depends
-from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy.orm import Session
-from typing import List, Optional, Dict
-from contextlib import asynccontextmanager
-from pydantic import BaseModel
-from apscheduler.schedulers.background import BackgroundScheduler
-from apscheduler.triggers.cron import CronTrigger
 import atexit
 import os
+import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import List, Optional, Dict
 
+from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
+from fastapi import FastAPI, HTTPException, Query, Depends
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
 from app.logger_definition import logger
 from app.subjects_update.db.database import SessionLocal, get_courses_from_database
 from app.subjects_update.db.models import Course
 from app.subjects_update.update_subjects import update_subjects
-# Import T-shape functions
-import sys
-import os
+
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
-# Import simple recommender functions
 from app.recommender.simple_recommender import (
     compute_targets, 
     knapsack_recommendation
 )
 
-# Pydantic models for API responses
 class CourseResponse(BaseModel):
     id: int
     course_code: str
@@ -187,12 +184,11 @@ class RecommendationRequest(BaseModel):
     breadth_categories: List[str]
     current_credits: Optional[Dict[str, int]] = None
     max_credits: int = 30
-    depth_ratio: float = 0.7
     max_depth_cats: int = 4
     study_type: Optional[str] = None
     fields_of_study: Optional[List[str]] = None
     completed_courses: Optional[List[str]] = None
-    faculty: Optional[str] = "FI"
+    faculty: Optional[str] = None
 
 class RecommendationResponse(BaseModel):
     recommended_courses: List[CourseResponse]
@@ -201,26 +197,7 @@ class RecommendationResponse(BaseModel):
     total_recommended_credits: int
     depth_categories: List[str]
     breadth_categories: List[str]
-    depth_ratio: float
     max_credits: int
-
-# Hybrid recommendation models
-class HybridRecommendationRequest(BaseModel):
-    depth_categories: List[str]
-    breadth_categories: List[str]
-    current_credits: Optional[Dict[str, int]] = None
-    max_credits: int = 30
-    study_type: Optional[str] = None
-    fields_of_study: Optional[List[str]] = None
-    completed_courses: Optional[List[str]] = None
-    faculty: Optional[str] = "FI"
-    semantic_interests: Optional[List[str]] = None
-    custom_categories: Optional[Dict[str, str]] = None
-    enhanced_categories: Optional[Dict[str, str]] = None  # Enhanced existing categories
-    hybrid_alpha: float = 0.7  # Weight for T-shape score
-    hybrid_beta: float = 0.3   # Weight for semantic similarity
-    fast_mode: bool = False
-    use_cache: bool = True
 
 class SemanticScore(BaseModel):
     tshape_score: float
@@ -228,20 +205,6 @@ class SemanticScore(BaseModel):
     enhanced_score: float
     semantic_score: float
     hybrid_score: float
-
-class HybridRecommendationResponse(BaseModel):
-    recommended_courses: List[CourseResponse]
-    score_map: Dict[int, float]
-    semantic_scores: Dict[int, SemanticScore]
-    filtered_count: int
-    total_candidates: int
-    depth_categories: List[str]
-    breadth_categories: List[str]
-    semantic_interests: Optional[List[str]] = None
-    custom_categories: Optional[Dict[str, str]] = None
-    enhanced_categories: Optional[Dict[str, str]] = None
-    hybrid_alpha: float
-    hybrid_beta: float
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -516,9 +479,7 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
         targets = compute_targets(
             depth_categories=request.depth_categories,
             breadth_categories=request.breadth_categories,
-            max_credits=request.max_credits,
-            depth_ratio=request.depth_ratio,
-            max_depth_cats=request.max_depth_cats
+            max_credits=request.max_credits
         )
         
         # Convert completed courses to set
@@ -546,7 +507,6 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             total_recommended_credits=total_recommended_credits,
             depth_categories=request.depth_categories,
             breadth_categories=request.breadth_categories,
-            depth_ratio=request.depth_ratio,
             max_credits=request.max_credits
         )
         
@@ -572,7 +532,6 @@ async def root():
             "course_by_code": "/courses/{course_code}",
             "tshape_analyze": "/tshape/analyze",
             "simple_recommendations": "/recommendations/simple",
-            # "hybrid_recommendations": "/recommendations/hybrid (supports enhanced categories)",  # Disabled - not using LLM recommender
             "scheduler_status": "/scheduler/status",
             "trigger_update": "/scheduler/trigger-update",
             "trigger_cleanup": "/scheduler/trigger-cleanup"
