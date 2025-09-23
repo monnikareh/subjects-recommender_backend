@@ -29,13 +29,22 @@ def filter_and_score_courses(
         if c.course_code in completed_courses:
             continue
 
+        # reset score for this course
+        score = 0
+
         if c.category not in desired_targets:
             matched = False
             if c.keywords:
                 course_keywords = {kw.strip().lower() for kw in c.keywords.split(",")}
-                matched = any(cat.lower() in course_keywords for cat in desired_targets)
-            if not matched:
-                continue
+                categories_keywords = [
+                    kw.strip().lower()
+                    for part in c.keywords.split("&")
+                    for kw in part.split()
+                    if kw.strip()
+                ]
+                matched = any(cat.lower() in course_keywords for cat in categories_keywords)
+                if matched:
+                    score += 0.5  # soft bonus for keyword match
 
         if c.is_offered != "Ano":
             continue
@@ -49,7 +58,6 @@ def filter_and_score_courses(
             allowed_types = {s.strip().lower() for s in c.study_type.split(",")}
             if study_type.lower() not in allowed_types:
                 continue
-        # If study_type is None, allow the course (it's available for all study types)
 
         # Fields of study filtering
         if fields_of_study and c.fields_of_study:
@@ -57,21 +65,12 @@ def filter_and_score_courses(
             if not (set(fields_of_study) & allowed_fields):
                 continue
 
-        # Prerequisites filtering
-        '''if c.prerequisites:
-            prereqs = {p.strip() for p in c.prerequisites.split(",")}
-            if not prereqs.issubset(completed_courses):
-                continue
-                '''
-
         # --- Scoring (objective contribution) ---
-        # tu v tejto scoring casti by som mohla pouzit llm na to, ako moc ten predmet prispieva do kategorie a podla toho pridat hodnotenie
         cat = c.category
         need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
         marginal_gain = min(c.credits or 0, need)
 
-        # Base score is the marginal gain, but give a small base score even if 0
-        score = marginal_gain if marginal_gain > 0 else 0.1
+        score += marginal_gain if marginal_gain > 0 else 0.1
 
         # Bonus for matching study_type
         if study_type and c.study_type and study_type.lower() in c.study_type.lower():
@@ -83,10 +82,10 @@ def filter_and_score_courses(
                 score += 0.5
 
         scores[c.id] = score
-        # Include all courses that match the category criteria, regardless of score
         filtered_courses.append(c)
 
     return filtered_courses, scores
+
 
 def compute_targets(depth_categories, breadth_categories, max_credits,
                     depth_ratio=0.7, max_depth_cats=4):
