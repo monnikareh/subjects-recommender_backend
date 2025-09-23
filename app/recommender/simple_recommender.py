@@ -193,7 +193,10 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits,
     prob += pulp.lpSum(values[c.id] * x[c.id] for c in courses)
 
     # --- Step 3: credit budget ---
-    prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits
+    # Calculate total already earned credits
+    total_already_earned = sum(current_credits.values())
+    remaining_budget = max_credits - total_already_earned
+    prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= remaining_budget
 
     # --- Step 4: prerequisite constraints with chains ---
     graph = build_prereq_graph(courses)
@@ -237,8 +240,11 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits,
     for category in desired_targets.keys():
         if category in courses_by_category and courses_by_category[category]:
             target_credits = desired_targets[category]
-            # Sum of credits for courses in this category should not exceed target
-            prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses_by_category[category]) <= target_credits
+            already_earned = current_credits.get(category, 0)
+            remaining_target = max(0, target_credits - already_earned)
+            # Sum of credits for courses in this category should not exceed remaining target
+            if remaining_target > 0:
+                prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses_by_category[category]) <= remaining_target
 
     # After building constraints, you can log or print
     if added_prereqs:
@@ -249,6 +255,16 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits,
         print("No prerequisite constraints were added.")
 
     print(f"Added category usage constraints for {len(desired_targets)} categories")
+    
+    # Debug: Show category constraints
+    print("\n=== Category Constraints ===")
+    for category in desired_targets.keys():
+        if category in courses_by_category and courses_by_category[category]:
+            target_credits = desired_targets[category]
+            already_earned = current_credits.get(category, 0)
+            remaining_target = max(0, target_credits - already_earned)
+            print(f"{category}: target={target_credits}, earned={already_earned}, remaining={remaining_target}")
+    print()
 
     # --- Step 6: solve ---
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
@@ -265,14 +281,16 @@ if __name__ == "__main__":
     # Step 1: Compute weighted targets
     targets = compute_targets(depth, breadth, max_credits=35)
 
-    # Assume student has no prior credits
-    current_credits = {cat: 0 for cat in targets}
+    current_credits = {"Information & Society": 8, "Human-Computer Interaction & Graphic Design": 8, "Algorithms & Theory & Logic": 0, "Machine Learning & AI": 0}
 
     print("=== Credit Distribution ===")
-    print(f"Total credits to distribute: 30")
+    print(f"Total credits to distribute: 35")
     print(f"Depth categories: {depth}")
     print(f"Breadth categories: {breadth}")
     print(f"Target credits per category: {targets}")
+    print(f"Current credits: {current_credits}")
+    print(f"Total already earned: {sum(current_credits.values())}")
+    print(f"Remaining budget: {35 - sum(current_credits.values())}")
     print()
 
     # Step 2: Optimize course selection
