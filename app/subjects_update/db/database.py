@@ -4,9 +4,9 @@ import pandas as pd
 from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
-from logger_definition import logger
-from subjects_update.db.config import DATABASE_URL
-from subjects_update.db.models import Base, Course
+from app.logger_definition import logger
+from app.subjects_update.db.config import DATABASE_URL
+from app.subjects_update.db.models import Base, Course
 
 # PostgreSQL-only configuration
 engine = create_engine(

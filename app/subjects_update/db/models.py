@@ -120,6 +120,9 @@ class Course(Base):
     survey_cancelled = Column(String(50))  # F_PREDM_ANKETA_VYRAZEN
     gender_publication = Column(String(50))  # F_PREDM_ZVEREJNENI_POHLAVI
     
+    # Keywords extracted from course content
+    keywords = Column(Text)  # Extracted keywords using spaCy
+    
     # Define unique constraint for course_code + faculty + semester combination
     __table_args__ = (
         UniqueConstraint('course_code', 'faculty', 'semester', name='uq_course_faculty_semester'),
