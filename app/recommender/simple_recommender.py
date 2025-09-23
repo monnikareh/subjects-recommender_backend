@@ -30,7 +30,12 @@ def filter_and_score_courses(
             continue
 
         if c.category not in desired_targets:
-            continue
+            matched = False
+            if c.keywords:
+                course_keywords = {kw.strip().lower() for kw in c.keywords.split(",")}
+                matched = any(cat.lower() in course_keywords for cat in desired_targets)
+            if not matched:
+                continue
 
         if c.is_offered != "Ano":
             continue
@@ -256,7 +261,7 @@ if __name__ == "__main__":
     depth = ["Information & Society",
              "Human-Computer Interaction & Graphic Design",
              "Networks & Security"]
-    breadth = ["Research & Academic", "Machine Learning & AI"]
+    breadth = ["Algorithms & Theory & Logic", "Machine Learning & AI"]
 
     # Step 1: Compute weighted targets
     targets = compute_targets(depth, breadth, max_credits=35, depth_ratio=0.7)
