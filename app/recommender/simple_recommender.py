@@ -48,17 +48,26 @@ def cosine_similarity(a, b):
 def filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=None, fields_of_study=None,
-        completed_courses=None, category_target_texts=None
+        completed_courses=None, category_target_texts=None,
+        semantic_priority_mode="additive", semantic_threshold=0.7
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
     prerequisites, and marginal gain towards targets.
+    
+    Args:
+        semantic_priority_mode: How to handle semantic similarity
+            - "additive": Add semantic bonus to score (default)
+            - "marginal": Multiply marginal gain by semantic similarity
+            - "mandatory": Force high-similarity courses to be selected
+        semantic_threshold: Minimum similarity to consider course "high-similarity" (default: 0.7)
     """
     if completed_courses is None:
         completed_courses = set()
 
     filtered_courses = []
     scores = {}
+    high_similarity_courses = []  # For mandatory mode
 
     for c in courses:
         if c.category not in desired_targets:
@@ -111,17 +120,41 @@ def filter_and_score_courses(
             if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
                 score += 0.5
 
-        # --- Category-specific semantic similarity bonus ---
+        # --- Category-specific semantic similarity handling ---
+        similarity = 0.0
         if category_target_texts and cat in category_target_texts:
+            # Get the target text for this specific category
             target_text = category_target_texts[cat]
             
             try:
+                # Use the improved compute_semantic_similarity function
+                # It will automatically use stored embeddings if available
                 course_text = get_embedding_manager().create_course_text(c)
                 similarity = compute_semantic_similarity(course_text, target_text, course_id=c.id)
-                semantic_bonus = similarity * 20
-                score += semantic_bonus
                 
-                print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
+                # Handle different semantic priority modes
+                if semantic_priority_mode == "additive":
+                    # Option 1: Add semantic bonus to score
+                    semantic_bonus = similarity * 20  # High weight for semantic relevance
+                    score += semantic_bonus
+                    print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
+                    
+                elif semantic_priority_mode == "marginal":
+                    # Option 1: Multiply marginal gain by semantic similarity
+                    # This makes semantic similarity part of the marginal gain
+                    score = score * (1 + similarity * 2)  # Scale factor based on similarity
+                    print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, scaled_score={score:.2f}")
+                    
+                elif semantic_priority_mode == "mandatory":
+                    # Option 2: Mark high-similarity courses as mandatory
+                    if similarity >= semantic_threshold:
+                        high_similarity_courses.append(c)
+                        print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f} - MARKED AS MANDATORY")
+                    else:
+                        # Still add some bonus for lower similarity
+                        semantic_bonus = similarity * 10
+                        score += semantic_bonus
+                        print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
                 
             except Exception as e:
                 print(f"Error computing similarity for {c.course_code}: {e}")
@@ -129,7 +162,7 @@ def filter_and_score_courses(
         scores[c.id] = score
         filtered_courses.append(c)
 
-    return filtered_courses, scores
+    return filtered_courses, scores, high_similarity_courses
 
 
 def compute_targets(depth_categories, breadth_categories, max_credits,
@@ -184,22 +217,21 @@ def get_all_prereqs(course_code, graph, visited=None):
 
 def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
                             study_type=None, fields_of_study=None, completed_courses=None,
-                            category_target_texts=None):
+                            category_target_texts=None, semantic_priority_mode="additive", 
+                            semantic_threshold=0.7):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
 
     # --- Step 1: filter + score ---
-    courses, values = filter_and_score_courses(
+    courses, values, high_similarity_courses = filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=study_type,
         fields_of_study=fields_of_study,
         completed_courses=completed_courses,
-        category_target_texts=category_target_texts
+        category_target_texts=category_target_texts,
+        semantic_priority_mode=semantic_priority_mode,
+        semantic_threshold=semantic_threshold
     )
-
-    for course in courses:
-        print(course.course_code)
-        print(course.course_name)
 
     prob = pulp.LpProblem("course_selection", pulp.LpMaximize)
     x = {c.id: pulp.LpVariable(f"x_{c.id}", cat="Binary") for c in courses}
@@ -209,6 +241,16 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
 
     # --- Step 3: credit budget ---
     prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits
+
+    # --- Step 3.5: Mandatory high-similarity courses (for mandatory mode) ---
+    if semantic_priority_mode == "mandatory" and high_similarity_courses:
+        print(f"\nAdding {len(high_similarity_courses)} mandatory high-similarity courses:")
+        for course in high_similarity_courses:
+            if course.id in x:  # Make sure course is in the filtered list
+                prob += x[course.id] == 1  # Force selection
+                print(f"  - {course.course_code}: {course.course_name}")
+            else:
+                print(f"  - {course.course_code}: NOT AVAILABLE (filtered out)")
 
     # --- Step 4: prerequisite constraints with chains ---
     graph = build_prereq_graph(courses)
@@ -257,7 +299,8 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
 def enhanced_recommendation(depth_categories, breadth_categories, max_credits=30,
                             depth_ratio=0.7, max_depth_cats=4,
                             study_type=None, fields_of_study=None, completed_courses=None,
-                            category_target_texts=None):
+                            category_target_texts=None, semantic_priority_mode="additive",
+                            semantic_threshold=0.7):
     """
     Enhanced recommendation system with semantic similarity.
 
@@ -272,6 +315,11 @@ def enhanced_recommendation(depth_categories, breadth_categories, max_credits=30
         completed_courses: Set of completed course codes
         category_target_texts: Dict mapping category names to target text descriptions
                               e.g., {"Programming and Languages": "Programming in C"}
+        semantic_priority_mode: How to prioritize high-similarity courses
+            - "additive": Add semantic bonus to score (default)
+            - "marginal": Multiply marginal gain by semantic similarity
+            - "mandatory": Force high-similarity courses to be selected
+        semantic_threshold: Minimum similarity to consider course "high-similarity" (default: 0.7)
 
     Returns:
         List of recommended courses
@@ -295,7 +343,9 @@ def enhanced_recommendation(depth_categories, breadth_categories, max_credits=30
         study_type=study_type,
         fields_of_study=fields_of_study,
         completed_courses=completed_courses,
-        category_target_texts=category_target_texts
+        category_target_texts=category_target_texts,
+        semantic_priority_mode=semantic_priority_mode,
+        semantic_threshold=semantic_threshold
     )
 
     return chosen, targets
@@ -338,21 +388,32 @@ if __name__ == "__main__":
         "Human-Computer Interaction & Graphic Design": "User interface design and usability"
     }
 
-    try:
-        chosen, targets = enhanced_recommendation(
-            depth_categories=depth,
-            breadth_categories=breadth,
-            max_credits=30,
-            depth_ratio=0.7,
-            study_type="magisterský navazující",
-            category_target_texts=category_target_texts
-        )
+    # Test all three semantic priority modes
+    modes = [
+        ("additive", "Additive Semantic Bonus"),
+        ("marginal", "Marginal Gain Scaling"),
+        ("mandatory", "Mandatory High-Similarity Courses")
+    ]
 
-        print(f"\nTargets: {targets}")
-        print(f"\nChosen courses ({len(chosen)} total):")
-        for course in chosen:
-            print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+    for mode, description in modes:
+        print(f"\n--- {description} Mode ---")
+        try:
+            chosen, targets = enhanced_recommendation(
+                depth_categories=depth,
+                breadth_categories=breadth,
+                max_credits=30,
+                depth_ratio=0.7,
+                study_type="magisterský navazující",
+                category_target_texts=category_target_texts,
+                semantic_priority_mode=mode,
+                semantic_threshold=0.6  # Lower threshold for demonstration
+            )
 
-        print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
-    except Exception as e:
-        print(f"Error in enhanced recommendation: {e}")
+            print(f"\nTargets: {targets}")
+            print(f"\nChosen courses ({len(chosen)} total):")
+            for course in chosen:
+                print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+
+            print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
+        except Exception as e:
+            print(f"Error in {description.lower()}: {e}")
