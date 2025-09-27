@@ -342,7 +342,7 @@ def analyze_syllabus(syllabus_path, save_plots=True, plot_filename="tshape_analy
 # Example usage
 if __name__ == "__main__":
     try:
-        results = analyze_syllabus("sylaby_abs_predmetu_mjmeuvtt.pdf")
+        results = analyze_syllabus("../sylaby_abs_predmetu_mjmeuvtt.pdf")
         print("Study field:", results["study_field"])
         print("Depth:", results["depth"])
         print("Breadth:", results["breadth"])
