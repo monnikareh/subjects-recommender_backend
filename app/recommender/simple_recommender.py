@@ -23,19 +23,31 @@ Use the scores from embedding + LLM ranking as weights in your optimization algo
 LLM can then also explain:
 “Course A is highly relevant because it covers hands-on visualization in Python, aligning with the requested depth skill.”
 '''
-# Add project root to path for imports
+import os
+import sys
+
+# Project root: subjects-recommender_backend
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
-    sys.path.append(project_root)
+    sys.path.insert(0, project_root)  # insert at 0 to prioritize local packages
 
+
+from app.recommender.vector_db import get_embedding, client
 from app.subjects_update.db.database import get_courses_from_database
 import pulp
 from collections import defaultdict
 
+import numpy as np
+
+def cosine_similarity(a, b):
+    a, b = np.array(a), np.array(b)
+    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
+
+
 def filter_and_score_courses(
     courses, current_credits, desired_targets,
     study_type=None, fields_of_study=None,
-    completed_courses=None
+    completed_courses=None, target_embeddings=None
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
@@ -87,6 +99,20 @@ def filter_and_score_courses(
         if fields_of_study and c.fields_of_study:
             if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
                 score += 0.5
+
+        # --- semantic similarity bonus ---
+        if target_embeddings:
+            course_text = f"{c.course_name} {getattr(c, 'goals', '')} {getattr(c, 'outline', '')} {getattr(c, 'keywords', '')}"
+            course_emb = get_embedding(course_text)
+
+            # compute max similarity against all requested skills
+            similarities = [
+                cosine_similarity(course_emb, emb)
+                for emb in target_embeddings
+            ]
+            sim_score = max(similarities) if similarities else 0
+
+            score += sim_score * 2
 
         scores[c.id] = score
         filtered_courses.append(c)
@@ -143,16 +169,31 @@ def get_all_prereqs(course_code, graph, visited=None):
 
 
 def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
-                            study_type=None, fields_of_study=None, completed_courses=None):
+                            study_type=None, fields_of_study=None, completed_courses=None,
+                            target_texts=None):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
+
+    # --- Compute target embeddings if target_texts provided ---
+    target_embeddings = None
+    if target_texts:
+        target_embeddings = []
+        for text in target_texts:
+            if text and text.strip():
+                try:
+                    embedding = get_embedding(text.strip())
+                    target_embeddings.append(embedding)
+                except Exception as e:
+                    print(f"Error computing embedding for text '{text}': {e}")
+        print(f"Computed {len(target_embeddings)} target embeddings")
 
     # --- Step 1: filter + score ---
     courses, values = filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=study_type,
         fields_of_study=fields_of_study,
-        completed_courses=completed_courses
+        completed_courses=completed_courses,
+        target_embeddings=target_embeddings
     )
 
     prob = pulp.LpProblem("course_selection", pulp.LpMaximize)
@@ -200,22 +241,110 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     chosen = [c for c in courses if pulp.value(x[c.id]) == 1]
     return chosen
 
+
+def enhanced_recommendation(depth_categories, breadth_categories, max_credits=30,
+                           depth_ratio=0.7, max_depth_cats=4,
+                           study_type=None, fields_of_study=None, completed_courses=None,
+                           category_target_texts=None):
+    """
+    Enhanced recommendation system with semantic similarity.
+    
+    Args:
+        depth_categories: List of categories for depth specialization
+        breadth_categories: List of categories for breadth
+        max_credits: Maximum credits to allocate
+        depth_ratio: Ratio of credits for depth vs breadth
+        max_depth_cats: Maximum number of depth categories
+        study_type: Filter by study type
+        fields_of_study: Filter by fields of study
+        completed_courses: Set of completed course codes
+        category_target_texts: Dict mapping category names to target text descriptions
+                              e.g., {"Programming and Languages": "Programming in C"}
+    
+    Returns:
+        List of recommended courses
+    """
+    # Step 1: Compute weighted targets
+    targets = compute_targets(depth_categories, breadth_categories, max_credits, 
+                             depth_ratio, max_depth_cats)
+    
+    # Step 2: Prepare target texts for semantic similarity
+    target_texts = []
+    if category_target_texts:
+        for category, text in category_target_texts.items():
+            if text and text.strip():
+                target_texts.append(text.strip())
+                print(f"Added target text for {category}: '{text.strip()}'")
+    
+    # Step 3: Optimize course selection with semantic similarity
+    chosen = knapsack_recommendation(
+        current_credits={cat: 0 for cat in targets},  # Assume no prior credits
+        desired_targets=targets,
+        max_credits=max_credits,
+        study_type=study_type,
+        fields_of_study=fields_of_study,
+        completed_courses=completed_courses,
+        target_texts=target_texts
+    )
+    
+    return chosen, targets
+
 if __name__ == "__main__":
     depth = ["Information & Society",
              "Human-Computer Interaction & Graphic Design",
              "Networks & Security"]
     breadth = ["Research & Academic", "Information & Society"]
 
-    # Step 1: Compute weighted targets
+    print("=== Basic Recommendation (without semantic similarity) ===")
+    # Test basic functionality first
     targets = compute_targets(depth, breadth, max_credits=30, depth_ratio=0.7)
-
-    # Assume student has no prior credits
     current_credits = {cat: 0 for cat in targets}
+    
+    try:
+        chosen = knapsack_recommendation(
+            current_credits=current_credits,
+            desired_targets=targets,
+            max_credits=30,
+            study_type="magisterský navazující"
+        )
+        
+        print(f"Targets: {targets}")
+        print(f"\nChosen courses ({len(chosen)} total):")
+        for course in chosen:
+            print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+        
+        print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
+        
+    except Exception as e:
+        print(f"Error in basic recommendation: {e}")
+    
+    # Test enhanced functionality if OpenAI is available
+    if client is not None:
+        print("\n=== Enhanced Recommendation with Semantic Similarity ===")
+        category_target_texts = {
+            "Programming and Languages": "Programming in C and system programming",
+            "Networks & Security": "Network security and cryptography",
+            "Human-Computer Interaction & Graphic Design": "User interface design and usability"
+        }
+        
+        try:
+            chosen, targets = enhanced_recommendation(
+                depth_categories=depth,
+                breadth_categories=breadth,
+                max_credits=30,
+                depth_ratio=0.7,
+                study_type="magisterský navazující",
+                category_target_texts=category_target_texts
+            )
 
-    # Step 2: Optimize course selection
-    chosen = knapsack_recommendation(current_credits, targets, max_credits=30, study_type="magisterský navazující")
-
-    print("Targets:", targets)
-    print("Chosen courses:")
-    for course in chosen:
-        print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+            print(f"\nTargets: {targets}")
+            print(f"\nChosen courses ({len(chosen)} total):")
+            for course in chosen:
+                print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+            
+            print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
+        except Exception as e:
+            print(f"Error in enhanced recommendation: {e}")
+    else:
+        print("\n=== Semantic similarity features disabled (OpenAI API key not set) ===")
+        print("To enable semantic similarity, set the OPENAI_API_KEY environment variable.")
