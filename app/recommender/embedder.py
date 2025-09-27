@@ -184,21 +184,46 @@ def get_embedding_manager() -> CourseEmbeddingManager:
     return _embedding_manager
 
 
-def compute_semantic_similarity(course_text: str, interest_text: str) -> float:
-    """Compute semantic similarity between course text and interest text."""
+def compute_semantic_similarity(course_text: str, interest_text: str, course_id: int = None) -> float:
+    """Compute semantic similarity between course text and interest text.
+    
+    Args:
+        course_text: The course text to compare
+        interest_text: The interest/target text to compare against
+        course_id: Optional course ID to check for pre-computed embeddings
+    
+    Returns:
+        Cosine similarity score between 0 and 1
+    """
     # Use the global embedding manager to avoid reloading the model
     embedding_manager = get_embedding_manager()
 
-    # Generate embeddings
-    course_embedding = embedding_manager.embedding_model.encode([course_text])
+    # Check if we can use pre-computed course embedding
+    course_embedding = None
+    if (course_id is not None and 
+        embedding_manager.is_index_loaded() and 
+        course_id in embedding_manager.course_ids):
+        course_embedding = embedding_manager.get_course_embedding(course_id)
+    
+    # Generate course embedding if not available from vector DB
+    if course_embedding is None:
+        course_embedding = embedding_manager.embedding_model.encode([course_text])
+        # Normalize for cosine similarity
+        faiss.normalize_L2(course_embedding)
+        course_embedding = course_embedding[0]
+    else:
+        # Pre-computed embeddings are already normalized
+        pass
+
+    # Generate interest embedding (always computed on-the-fly)
     interest_embedding = embedding_manager.embedding_model.encode([interest_text])
+    faiss.normalize_L2(interest_embedding)
+    interest_embedding = interest_embedding[0]
 
-    # Compute cosine similarity
-    similarity = np.dot(course_embedding[0], interest_embedding[0]) / (
-            np.linalg.norm(course_embedding[0]) * np.linalg.norm(interest_embedding[0])
-    )
+    # Compute cosine similarity (both embeddings are normalized)
+    similarity = float(np.dot(course_embedding, interest_embedding))
 
-    return float(similarity)
+    return similarity
 
 
 def compute_semantic_similarities_batch(course_texts: List[str], interest_texts: List[str]) -> List[List[float]]:
