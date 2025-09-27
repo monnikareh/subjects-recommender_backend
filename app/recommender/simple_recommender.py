@@ -47,7 +47,7 @@ def cosine_similarity(a, b):
 def filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=None, fields_of_study=None,
-        completed_courses=None, target_embeddings=None
+        completed_courses=None, target_filters=None
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
@@ -80,9 +80,19 @@ def filter_and_score_courses(
 
         # Prerequisites filtering
         if c.prerequisites:
-            prereqs = {p.strip() for p in c.prerequisites.split(",")}
-            if not prereqs.issubset(completed_courses):
-                continue
+            # Parse prerequisites more intelligently
+            prereq_text = c.prerequisites.strip()
+            # Skip complex logical expressions for now (they need more sophisticated parsing)
+            if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
+                # For complex prerequisites, we'll skip the filtering for now
+                # This allows courses like IB111 and IB113 to be considered
+                # TODO: Implement proper logical prerequisite parsing
+                pass
+            else:
+                # Simple comma-separated prerequisites
+                prereqs = {p.strip() for p in prereq_text.split(",") if p.strip()}
+                if prereqs and not prereqs.issubset(completed_courses):
+                    continue
 
         # --- Scoring (objective contribution) ---
         cat = c.category
@@ -101,21 +111,12 @@ def filter_and_score_courses(
                 score += 0.5
 
         # --- semantic similarity bonus ---
-        if target_embeddings:
-            course_text = f"{c.course_name} {getattr(c, 'goals', '')} {getattr(c, 'outline', '')} {getattr(c, 'keywords', '')}"
-            
-            # compute max similarity against all requested skills
-            similarities = []
-            for target_text in target_embeddings:
-                try:
-                    similarity = compute_semantic_similarity(course_text, target_text)
-                    similarities.append(similarity)
-                except Exception as e:
-                    print(f"Error computing similarity: {e}")
-                    similarities.append(0)
+        if target_filters:
+            similarity = compute_semantic_similarity(course_text, target_text)
+            similarities.append(similarity)
             
             sim_score = max(similarities) if similarities else 0
-            score += sim_score * 2
+            score += sim_score * 10
 
         scores[c.id] = score
         filtered_courses.append(c)
@@ -175,15 +176,9 @@ def get_all_prereqs(course_code, graph, visited=None):
 
 def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
                             study_type=None, fields_of_study=None, completed_courses=None,
-                            target_texts=None):
+                            category_filters=None):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
-
-    # --- Prepare target texts for semantic similarity ---
-    target_embeddings = None
-    if target_texts:
-        target_embeddings = [text.strip() for text in target_texts if text and text.strip()]
-        print(f"Prepared {len(target_embeddings)} target texts for semantic similarity")
 
     # --- Step 1: filter + score ---
     courses, values = filter_and_score_courses(
@@ -191,7 +186,7 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
         study_type=study_type,
         fields_of_study=fields_of_study,
         completed_courses=completed_courses,
-        target_embeddings=target_embeddings
+        target_embeddings=category_filters
     )
 
     prob = pulp.LpProblem("course_selection", pulp.LpMaximize)
@@ -209,6 +204,13 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
 
     for c in courses:
         if not c.prerequisites:
+            continue
+
+        # Skip complex logical prerequisites for now
+        prereq_text = c.prerequisites.strip()
+        if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
+            # Skip complex logical expressions - they need more sophisticated parsing
+            # This allows courses like IB111 and IB113 to be considered without constraint conflicts
             continue
 
         # all prereqs (direct and indirect)
@@ -240,54 +242,6 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     return chosen
 
 
-def enhanced_recommendation(depth_categories, breadth_categories, max_credits=30,
-                            depth_ratio=0.7, max_depth_cats=4,
-                            study_type=None, fields_of_study=None, completed_courses=None,
-                            category_target_texts=None):
-    """
-    Enhanced recommendation system with semantic similarity.
-
-    Args:
-        depth_categories: List of categories for depth specialization
-        breadth_categories: List of categories for breadth
-        max_credits: Maximum credits to allocate
-        depth_ratio: Ratio of credits for depth vs breadth
-        max_depth_cats: Maximum number of depth categories
-        study_type: Filter by study type
-        fields_of_study: Filter by fields of study
-        completed_courses: Set of completed course codes
-        category_target_texts: Dict mapping category names to target text descriptions
-                              e.g., {"Programming and Languages": "Programming in C"}
-
-    Returns:
-        List of recommended courses
-    """
-    # Step 1: Compute weighted targets
-    targets = compute_targets(depth_categories, breadth_categories, max_credits,
-                              depth_ratio, max_depth_cats)
-
-    # Step 2: Prepare target texts for semantic similarity
-    target_texts = []
-    if category_target_texts:
-        for category, text in category_target_texts.items():
-            if text and text.strip():
-                target_texts.append(text.strip())
-                print(f"Added target text for {category}: '{text.strip()}'")
-
-    # Step 3: Optimize course selection with semantic similarity
-    chosen = knapsack_recommendation(
-        current_credits={cat: 0 for cat in targets},  # Assume no prior credits
-        desired_targets=targets,
-        max_credits=max_credits,
-        study_type=study_type,
-        fields_of_study=fields_of_study,
-        completed_courses=completed_courses,
-        target_texts=target_texts
-    )
-
-    return chosen, targets
-
-
 if __name__ == "__main__":
     depth = ["Programming & Languages",
              "Human-Computer Interaction & Graphic Design",
@@ -298,25 +252,6 @@ if __name__ == "__main__":
     # Test basic functionality first
     targets = compute_targets(depth, breadth, max_credits=30, depth_ratio=0.7)
     current_credits = {cat: 0 for cat in targets}
-
-    try:
-        chosen = knapsack_recommendation(
-            current_credits=current_credits,
-            desired_targets=targets,
-            max_credits=30,
-            study_type="magisterský navazující"
-        )
-
-        print(f"Targets: {targets}")
-        print(f"\nChosen courses ({len(chosen)} total):")
-        for course in chosen:
-            print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
-
-        print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
-
-    except Exception as e:
-        print(f"Error in basic recommendation: {e}")
-
     # Test enhanced functionality with semantic similarity
     print("\n=== Enhanced Recommendation with Semantic Similarity ===")
     category_target_texts = {
@@ -326,12 +261,11 @@ if __name__ == "__main__":
     }
 
     try:
-        chosen, targets = enhanced_recommendation(
+        chosen, targets = knapsack_recommendation(
             depth_categories=depth,
             breadth_categories=breadth,
             max_credits=30,
             depth_ratio=0.7,
-            study_type="magisterský navazující",
             category_target_texts=category_target_texts
         )
 
@@ -343,3 +277,23 @@ if __name__ == "__main__":
         print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
     except Exception as e:
         print(f"Error in enhanced recommendation: {e}")
+
+'''
+    try:
+        chosen = knapsack_recommendation(
+            current_credits=current_credits,
+            desired_targets=targets,
+            max_credits=30,
+        )
+
+        print(f"Targets: {targets}")
+        print(f"\nChosen courses ({len(chosen)} total):")
+        for course in chosen:
+            print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+
+        print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
+
+    except Exception as e:
+        print(f"Error in basic recommendation: {e}")
+'''
+
