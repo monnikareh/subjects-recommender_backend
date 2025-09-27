@@ -78,8 +78,9 @@ def filter_and_score_courses(
             if not (set(fields_of_study) & allowed_fields):
                 continue
 
+        '''
         if c.prerequisites:
-            print(c.prerequisites)
+            #print(c.prerequisites)
             prereq_text = c.prerequisites.strip()
             if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
                 # For complex prerequisites, we'll skip the filtering for now
@@ -90,7 +91,7 @@ def filter_and_score_courses(
                 prereqs = {p.strip() for p in prereq_text.split(",") if p.strip()}
                 if prereqs and not prereqs.issubset(completed_courses):
                     continue
-
+        '''
         # --- Scoring (objective contribution) ---
         cat = c.category
         need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
@@ -291,7 +292,6 @@ if __name__ == "__main__":
             current_credits=current_credits,
             desired_targets=targets,
             max_credits=30,
-            study_type="magisterský navazující"
         )
 
         print(f"Targets: {targets}")
@@ -307,7 +307,7 @@ if __name__ == "__main__":
     # Test enhanced functionality with semantic similarity
     print("\n=== Enhanced Recommendation with Semantic Similarity ===")
     category_target_texts = {
-        "Programming & Languages": "Programming in Python",
+        "Programming & Languages": "Development in C#",
         "Networks & Security": "Network security and cryptography",
         "Human-Computer Interaction & Graphic Design": "User interface design and usability"
     }
@@ -325,7 +325,6 @@ if __name__ == "__main__":
                 current_credits=current_credits,
                 desired_targets=targets,
                 max_credits=30,
-                study_type="magisterský navazující",
                 target_filters=category_target_texts,
                 semantic_mode=mode,
                 semantic_threshold=0.6
