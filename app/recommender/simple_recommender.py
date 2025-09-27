@@ -6,22 +6,22 @@ import sys
 
 Once you have a shortlist (say top 10–20 courses per skill), pass them into an LLM prompt like:
 
-“Given the student skill gap is ‘data visualization in Python’, rank the following courses by relevance. Consider synonyms, related concepts, and whether the course provides depth or breadth. Output a score from 1–10 with justification.”
+"Given the student skill gap is 'data visualization in Python', rank the following courses by relevance. Consider synonyms, related concepts, and whether the course provides depth or breadth. Output a score from 1–10 with justification."
 
 This lets the LLM account for:
 
-Synonyms and conceptual overlaps (‘data viz’ ↔ ‘dashboards’, ‘matplotlib’ ↔ ‘plotting’).
+Synonyms and conceptual overlaps ('data viz' ↔ 'dashboards', 'matplotlib' ↔ 'plotting').
 
-Depth vs. breadth (LLM can tell if it’s an intro vs. advanced).
+Depth vs. breadth (LLM can tell if it's an intro vs. advanced).
 
-Pedagogical relevance (LLM can pick up cues like “project-based”, “applied”, “theory-heavy”).
+Pedagogical relevance (LLM can pick up cues like "project-based", "applied", "theory-heavy").
 
 🔹 3. Combination step
 
 Use the scores from embedding + LLM ranking as weights in your optimization algorithm (so credits + relevance guide the final selection).
 
 LLM can then also explain:
-“Course A is highly relevant because it covers hands-on visualization in Python, aligning with the requested depth skill.”
+"Course A is highly relevant because it covers hands-on visualization in Python, aligning with the requested depth skill."
 '''
 import os
 import sys
@@ -35,7 +35,6 @@ from app.recommender.embedder import get_embedding_manager, compute_semantic_sim
 from app.subjects_update.db.database import get_courses_from_database
 import pulp
 from collections import defaultdict
-import faiss
 
 import numpy as np
 
@@ -48,19 +47,12 @@ def cosine_similarity(a, b):
 def filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=None, fields_of_study=None,
-        completed_courses=None, category_target_texts=None,
-        semantic_priority_mode="additive", semantic_threshold=0.7
+        completed_courses=None, target_filters=None,
+        semantic_mode="marginal", semantic_threshold=0.7
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
     prerequisites, and marginal gain towards targets.
-    
-    Args:
-        semantic_priority_mode: How to handle semantic similarity
-            - "additive": Add semantic bonus to score (default)
-            - "marginal": Multiply marginal gain by semantic similarity
-            - "mandatory": Force high-similarity courses to be selected
-        semantic_threshold: Minimum similarity to consider course "high-similarity" (default: 0.7)
     """
     if completed_courses is None:
         completed_courses = set()
@@ -120,11 +112,10 @@ def filter_and_score_courses(
             if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
                 score += 0.5
 
-        # --- Category-specific semantic similarity handling ---
-        similarity = 0.0
-        if category_target_texts and cat in category_target_texts:
+        # --- semantic similarity bonus ---
+        if target_filters and cat in target_filters:
             # Get the target text for this specific category
-            target_text = category_target_texts[cat]
+            target_text = target_filters[cat]
             
             try:
                 # Use the improved compute_semantic_similarity function
@@ -132,21 +123,13 @@ def filter_and_score_courses(
                 course_text = get_embedding_manager().create_course_text(c)
                 similarity = compute_semantic_similarity(course_text, target_text, course_id=c.id)
                 
-                # Handle different semantic priority modes
-                if semantic_priority_mode == "additive":
-                    # Option 1: Add semantic bonus to score
-                    semantic_bonus = similarity * 20  # High weight for semantic relevance
-                    score += semantic_bonus
-                    print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
-                    
-                elif semantic_priority_mode == "marginal":
-                    # Option 1: Multiply marginal gain by semantic similarity
-                    # This makes semantic similarity part of the marginal gain
+                if semantic_mode == "marginal":
+                    # Marginal Gain Scaling Mode: Multiply marginal gain by semantic similarity
                     score = score * (1 + similarity * 2)  # Scale factor based on similarity
                     print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, scaled_score={score:.2f}")
                     
-                elif semantic_priority_mode == "mandatory":
-                    # Option 2: Mark high-similarity courses as mandatory
+                elif semantic_mode == "mandatory":
+                    # Mandatory High-Similarity Courses Mode: Mark high-similarity courses as mandatory
                     if similarity >= semantic_threshold:
                         high_similarity_courses.append(c)
                         print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f} - MARKED AS MANDATORY")
@@ -217,8 +200,7 @@ def get_all_prereqs(course_code, graph, visited=None):
 
 def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
                             study_type=None, fields_of_study=None, completed_courses=None,
-                            category_target_texts=None, semantic_priority_mode="additive", 
-                            semantic_threshold=0.7):
+                            target_filters=None, semantic_mode="marginal", semantic_threshold=0.7):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
 
@@ -228,8 +210,8 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
         study_type=study_type,
         fields_of_study=fields_of_study,
         completed_courses=completed_courses,
-        category_target_texts=category_target_texts,
-        semantic_priority_mode=semantic_priority_mode,
+        target_filters=target_filters,
+        semantic_mode=semantic_mode,
         semantic_threshold=semantic_threshold
     )
 
@@ -243,7 +225,7 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits
 
     # --- Step 3.5: Mandatory high-similarity courses (for mandatory mode) ---
-    if semantic_priority_mode == "mandatory" and high_similarity_courses:
+    if semantic_mode == "mandatory" and high_similarity_courses:
         print(f"\nAdding {len(high_similarity_courses)} mandatory high-similarity courses:")
         for course in high_similarity_courses:
             if course.id in x:  # Make sure course is in the filtered list
@@ -296,59 +278,6 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     return chosen
 
 
-def enhanced_recommendation(depth_categories, breadth_categories, max_credits=30,
-                            depth_ratio=0.7, max_depth_cats=4,
-                            study_type=None, fields_of_study=None, completed_courses=None,
-                            category_target_texts=None, semantic_priority_mode="additive",
-                            semantic_threshold=0.7):
-    """
-    Enhanced recommendation system with semantic similarity.
-
-    Args:
-        depth_categories: List of categories for depth specialization
-        breadth_categories: List of categories for breadth
-        max_credits: Maximum credits to allocate
-        depth_ratio: Ratio of credits for depth vs breadth
-        max_depth_cats: Maximum number of depth categories
-        study_type: Filter by study type
-        fields_of_study: Filter by fields of study
-        completed_courses: Set of completed course codes
-        category_target_texts: Dict mapping category names to target text descriptions
-                              e.g., {"Programming and Languages": "Programming in C"}
-        semantic_priority_mode: How to prioritize high-similarity courses
-            - "additive": Add semantic bonus to score (default)
-            - "marginal": Multiply marginal gain by semantic similarity
-            - "mandatory": Force high-similarity courses to be selected
-        semantic_threshold: Minimum similarity to consider course "high-similarity" (default: 0.7)
-
-    Returns:
-        List of recommended courses
-    """
-    # Step 1: Compute weighted targets
-    targets = compute_targets(depth_categories, breadth_categories, max_credits,
-                              depth_ratio, max_depth_cats)
-
-    # Step 2: Prepare category target texts for semantic similarity
-    if category_target_texts:
-        print("Category target texts for semantic similarity:")
-        for category, text in category_target_texts.items():
-            if text and text.strip():
-                print(f"  {category}: '{text.strip()}'")
-
-    # Step 3: Optimize course selection with semantic similarity
-    chosen = knapsack_recommendation(
-        current_credits={cat: 0 for cat in targets},  # Assume no prior credits
-        desired_targets=targets,
-        max_credits=max_credits,
-        study_type=study_type,
-        fields_of_study=fields_of_study,
-        completed_courses=completed_courses,
-        category_target_texts=category_target_texts,
-        semantic_priority_mode=semantic_priority_mode,
-        semantic_threshold=semantic_threshold
-    )
-
-    return chosen, targets
 
 
 if __name__ == "__main__":
@@ -388,24 +317,22 @@ if __name__ == "__main__":
         "Human-Computer Interaction & Graphic Design": "User interface design and usability"
     }
 
-    # Test all three semantic priority modes
+    # Test both semantic modes
     modes = [
-        ("additive", "Additive Semantic Bonus"),
-        ("marginal", "Marginal Gain Scaling"),
-        ("mandatory", "Mandatory High-Similarity Courses")
+        ("marginal", "Marginal Gain Scaling Mode"),
+        ("mandatory", "Mandatory High-Similarity Courses Mode")
     ]
 
     for mode, description in modes:
-        print(f"\n--- {description} Mode ---")
+        print(f"\n--- {description} ---")
         try:
-            chosen, targets = enhanced_recommendation(
-                depth_categories=depth,
-                breadth_categories=breadth,
+            chosen = knapsack_recommendation(
+                current_credits=current_credits,
+                desired_targets=targets,
                 max_credits=30,
-                depth_ratio=0.7,
                 study_type="magisterský navazující",
-                category_target_texts=category_target_texts,
-                semantic_priority_mode=mode,
+                target_filters=category_target_texts,
+                semantic_mode=mode,
                 semantic_threshold=0.6  # Lower threshold for demonstration
             )
 
@@ -417,3 +344,22 @@ if __name__ == "__main__":
             print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
         except Exception as e:
             print(f"Error in {description.lower()}: {e}")
+
+'''
+    try:
+        chosen = knapsack_recommendation(
+            current_credits=current_credits,
+            desired_targets=targets,
+            max_credits=30,
+        )
+
+        print(f"Targets: {targets}")
+        print(f"\nChosen courses ({len(chosen)} total):")
+        for course in chosen:
+            print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
+
+        print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
+
+    except Exception as e:
+        print(f"Error in basic recommendation: {e}")
+'''
