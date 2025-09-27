@@ -11,7 +11,7 @@ from app.logger_definition import logger
 
 
 class CourseEmbeddingManager:
-    """Manages course embeddings and vector similarity search."""
+    """Manages course embeddings and vector similarity search with full caching and quality validation."""
 
     def __init__(self, embedding_model_name='paraphrase-multilingual-MiniLM-L12-v2', 
                  index_path='course_index.faiss', metadata_path='course_metadata.pkl'):
@@ -22,6 +22,8 @@ class CourseEmbeddingManager:
         self.course_ids = []
         self.course_texts = []
         self.embeddings = None
+        self.cache_timestamp = None
+        self.cache_version = "1.0"
         
         # Try to load existing index
         self.load_index()
@@ -49,8 +51,8 @@ class CourseEmbeddingManager:
         ]
         return " ".join(filter(None, text_parts))
 
-    def build_embeddings_index(self, courses: List[Any]) -> None:
-        """Build FAISS index for course embeddings."""
+    def build_embeddings_index(self, courses: List[Any], force_rebuild: bool = False) -> None:
+        """Build FAISS index for course embeddings with quality validation."""
         logger.info(f"Building embeddings index for {len(courses)} courses")
 
         self.course_ids = []
@@ -58,7 +60,6 @@ class CourseEmbeddingManager:
 
         # Prepare course texts
         for course in courses:
-
             course_text = self.create_course_text(course)
             self.course_texts.append(course_text)
             self.course_ids.append(course.id)
@@ -66,6 +67,11 @@ class CourseEmbeddingManager:
         # Generate embeddings
         logger.info("Generating embeddings...")
         self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
+
+        # Quality validation
+        if not self._validate_embeddings_quality():
+            logger.warning("Embedding quality validation failed, regenerating...")
+            self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
 
         # Build FAISS index
         dimension = self.embeddings.shape[1]
@@ -77,8 +83,68 @@ class CourseEmbeddingManager:
 
         logger.info(f"Built FAISS index with {self.index.ntotal} vectors of dimension {dimension}")
         
+        # Update cache timestamp
+        import time
+        self.cache_timestamp = time.time()
+        
         # Save index and metadata
         self.save_index()
+
+    def _validate_embeddings_quality(self) -> bool:
+        """Validate the quality of generated embeddings."""
+        try:
+            # Check for NaN or infinite values
+            if np.any(np.isnan(self.embeddings)) or np.any(np.isinf(self.embeddings)):
+                logger.error("Embeddings contain NaN or infinite values")
+                return False
+            
+            # Check embedding norms (should be reasonable)
+            norms = np.linalg.norm(self.embeddings, axis=1)
+            if np.any(norms < 0.1) or np.any(norms > 10.0):
+                logger.warning(f"Some embeddings have unusual norms: min={np.min(norms):.3f}, max={np.max(norms):.3f}")
+                return False
+            
+            # Check embedding dimensions
+            if self.embeddings.shape[1] != 384:  # Expected dimension for the model
+                logger.error(f"Unexpected embedding dimension: {self.embeddings.shape[1]}")
+                return False
+            
+            logger.info("Embedding quality validation passed")
+            return True
+            
+        except Exception as e:
+            logger.error(f"Error during embedding quality validation: {e}")
+            return False
+
+    def is_cache_fresh(self, max_age_hours: int = 24) -> bool:
+        """Check if the cache is fresh enough."""
+        if self.cache_timestamp is None:
+            return False
+        
+        import time
+        age_hours = (time.time() - self.cache_timestamp) / 3600
+        return age_hours < max_age_hours
+
+    def should_rebuild_cache(self, courses: List[Any], max_age_hours: int = 24) -> bool:
+        """Determine if cache should be rebuilt."""
+        # Check if cache is too old
+        if not self.is_cache_fresh(max_age_hours):
+            logger.info(f"Cache is older than {max_age_hours} hours, rebuilding...")
+            return True
+        
+        # Check if course count changed significantly
+        if len(courses) != len(self.course_ids):
+            logger.info(f"Course count changed ({len(courses)} vs {len(self.course_ids)}), rebuilding...")
+            return True
+        
+        # Check if any course IDs changed
+        current_ids = {course.id for course in courses}
+        cached_ids = set(self.course_ids)
+        if current_ids != cached_ids:
+            logger.info("Course IDs changed, rebuilding...")
+            return True
+        
+        return False
 
     def search_similar_courses(self, query: str, k: int = 10) -> List[Tuple[int, float]]:
         """Search for courses similar to the query text."""
@@ -122,12 +188,15 @@ class CourseEmbeddingManager:
                 faiss.write_index(self.index, self.index_path)
                 logger.info(f"Saved FAISS index to {self.index_path}")
             
-            # Save metadata
+            # Save metadata with enhanced information
             metadata = {
                 'course_ids': self.course_ids,
                 'course_texts': self.course_texts,
                 'embeddings': self.embeddings,
-                'dimension': self.embeddings.shape[1] if self.embeddings is not None else None
+                'dimension': self.embeddings.shape[1] if self.embeddings is not None else None,
+                'cache_timestamp': self.cache_timestamp,
+                'cache_version': self.cache_version,
+                'total_courses': len(self.course_ids)
             }
             
             with open(self.metadata_path, 'wb') as f:
@@ -160,7 +229,13 @@ class CourseEmbeddingManager:
             self.course_texts = metadata['course_texts']
             self.embeddings = metadata['embeddings']
             
+            # Load enhanced metadata (with fallback for old caches)
+            self.cache_timestamp = metadata.get('cache_timestamp', None)
+            self.cache_version = metadata.get('cache_version', '0.0')
+            total_courses = metadata.get('total_courses', len(self.course_ids))
+            
             logger.info(f"Loaded metadata: {len(self.course_ids)} courses, dimension {metadata['dimension']}")
+            logger.info(f"Cache timestamp: {self.cache_timestamp}, version: {self.cache_version}")
             return True
             
         except Exception as e:
@@ -184,8 +259,22 @@ def get_embedding_manager() -> CourseEmbeddingManager:
     return _embedding_manager
 
 
+def initialize_cache_with_all_courses(courses: List[Any], force_rebuild: bool = False) -> None:
+    """Initialize the embedding cache with all courses."""
+    embedding_manager = get_embedding_manager()
+    
+    # Check if we should rebuild the cache
+    if force_rebuild or embedding_manager.should_rebuild_cache(courses):
+        logger.info("Building/rebuilding embedding cache for all courses...")
+        embedding_manager.build_embeddings_index(courses, force_rebuild=force_rebuild)
+    else:
+        logger.info("Using existing fresh cache")
+    
+    logger.info(f"Cache ready with {len(embedding_manager.course_ids)} courses")
+
+
 def compute_semantic_similarity(course_text: str, interest_text: str, course_id: int = None) -> float:
-    """Compute semantic similarity between course text and interest text.
+    """Compute semantic similarity between course text and interest text with smart caching.
     
     Args:
         course_text: The course text to compare
@@ -198,22 +287,26 @@ def compute_semantic_similarity(course_text: str, interest_text: str, course_id:
     # Use the global embedding manager to avoid reloading the model
     embedding_manager = get_embedding_manager()
 
-    # Check if we can use pre-computed course embedding
+    # Try to use cached course embedding first (if available and valid)
     course_embedding = None
     if (course_id is not None and 
         embedding_manager.is_index_loaded() and 
         course_id in embedding_manager.course_ids):
-        course_embedding = embedding_manager.get_course_embedding(course_id)
+        
+        try:
+            course_embedding = embedding_manager.get_course_embedding(course_id)
+            logger.debug(f"Using cached embedding for course {course_id}")
+        except Exception as e:
+            logger.warning(f"Failed to get cached embedding for course {course_id}: {e}")
+            course_embedding = None
     
-    # Generate course embedding if not available from vector DB
+    # Fallback to real-time computation if cached embedding not available
     if course_embedding is None:
         course_embedding = embedding_manager.embedding_model.encode([course_text])
         # Normalize for cosine similarity
         faiss.normalize_L2(course_embedding)
         course_embedding = course_embedding[0]
-    else:
-        # Pre-computed embeddings are already normalized
-        pass
+        logger.debug(f"Computed real-time embedding for course {course_id}")
 
     # Generate interest embedding (always computed on-the-fly)
     interest_embedding = embedding_manager.embedding_model.encode([interest_text])

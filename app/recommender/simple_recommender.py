@@ -31,7 +31,7 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.insert(0, project_root)  # insert at 0 to prioritize local packages
 
-from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity
+from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, initialize_cache_with_all_courses
 from app.subjects_update.db.database import get_courses_from_database
 import pulp
 from collections import defaultdict
@@ -199,6 +199,9 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
                             target_filters=None, semantic_mode="marginal", semantic_threshold=0.7):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
+    
+    # Initialize embedding cache with all courses for optimal performance
+    initialize_cache_with_all_courses(courses)
 
     # --- Step 1: filter + score ---
     courses, values, high_similarity_courses = filter_and_score_courses(
@@ -277,10 +280,8 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
 
 
 if __name__ == "__main__":
-    depth = ["Programming & Languages",
-             "Human-Computer Interaction & Graphic Design",
-             "Networks & Security"]
-    breadth = ["Research & Academic", "Information & Society"]
+    depth = ["Programming & Languages"]
+    breadth = ["Project Management"]
 
     print("=== Basic Recommendation (without semantic similarity) ===")
     # Test basic functionality first
@@ -307,9 +308,7 @@ if __name__ == "__main__":
     # Test enhanced functionality with semantic similarity
     print("\n=== Enhanced Recommendation with Semantic Similarity ===")
     category_target_texts = {
-        "Programming & Languages": "Development in C#",
-        "Networks & Security": "Network security and cryptography",
-        "Human-Computer Interaction & Graphic Design": "User interface design and usability"
+        "Programming & Languages": "in Python",
     }
 
     # Test both semantic modes

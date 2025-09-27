@@ -24,6 +24,7 @@ from app.recommender.simple_recommender import (
     compute_targets, 
     knapsack_recommendation
 )
+from app.recommender.embedder import initialize_cache_with_all_courses
 
 class CourseResponse(BaseModel):
     id: int
@@ -170,8 +171,8 @@ class TShapeResponse(BaseModel):
     depth_categories: List[str]
     breadth_categories: List[str]
     category_percentages: Dict[str, float]
-    all_categories: List[CategoryInfo]  # New field with detailed category info
-    threshold_used: float  # The actual threshold used for depth categorization
+    all_categories: List[CategoryInfo]
+    threshold_used: float
     matched_subjects: int
     unmatched_subjects: int
     total_subjects: int
@@ -189,7 +190,9 @@ class RecommendationRequest(BaseModel):
     fields_of_study: Optional[List[str]] = None
     completed_courses: Optional[List[str]] = None
     faculty: Optional[str] = None
-    category_target_texts: Optional[str] = None
+    category_target_texts: Optional[Dict[str, str]] = None
+    semantic_mode: Optional[str] = "mandatory"  # Add semantic mode parameter
+    semantic_threshold: Optional[float] = 0.6  # Add semantic threshold parameter
 
 class RecommendationResponse(BaseModel):
     recommended_courses: List[CourseResponse]
@@ -284,6 +287,25 @@ def cleanup_outputs_job():
     except Exception as e:
         logger.error(f"Scheduled cleanup job failed: {e}")
 
+def refresh_embeddings_cache_job():
+    """Scheduled job to refresh embeddings cache"""
+    try:
+        logger.info("Starting scheduled embeddings cache refresh job")
+        
+        # Get all courses from database
+        courses = get_courses_from_database(faculty='FI')
+        if not courses:
+            logger.warning("No courses found for cache refresh")
+            return
+        
+        # Force rebuild the cache
+        initialize_cache_with_all_courses(courses, force_rebuild=True)
+        
+        logger.info(f"Embeddings cache refresh completed for {len(courses)} courses")
+        
+    except Exception as e:
+        logger.error(f"Scheduled embeddings cache refresh job failed: {e}")
+
 # Schedule the update-subjects job to run daily at 4 AM
 scheduler.add_job(
     func=update_subjects_job,
@@ -299,6 +321,15 @@ scheduler.add_job(
     trigger=CronTrigger(day_of_week="sun", hour=2, minute=0),
     id="cleanup_outputs_weekly",
     name="Clean old files from outputs folder weekly on Sunday at 2 AM",
+    replace_existing=True
+)
+
+# Schedule the embeddings cache refresh job to run daily at 3 AM
+scheduler.add_job(
+    func=refresh_embeddings_cache_job,
+    trigger=CronTrigger(hour=3, minute=0),
+    id="refresh_embeddings_cache_daily",
+    name="Refresh embeddings cache daily at 3 AM",
     replace_existing=True
 )
 atexit.register(lambda: scheduler.shutdown())
@@ -357,6 +388,16 @@ async def trigger_cleanup_manually():
         return {"message": "Cleanup job triggered successfully", "status": "running"}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to trigger cleanup job: {str(e)}")
+
+@app.post("/scheduler/trigger-cache-refresh")
+async def trigger_cache_refresh_manually():
+    """Manually trigger the embeddings cache refresh job"""
+    try:
+        # Run the job immediately
+        refresh_embeddings_cache_job()
+        return {"message": "Cache refresh job triggered successfully", "status": "running"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to trigger cache refresh job: {str(e)}")
 
 @app.post("/tshape/analyze", response_model=TShapeResponse)
 async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
@@ -458,11 +499,12 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         logger.error(f"T-shape analysis failed: {e}")
         raise HTTPException(status_code=500, detail=f"T-shape analysis failed: {str(e)}")
 
+
 @app.post("/recommendations/simple", response_model=RecommendationResponse)
 async def get_simple_recommendations(request: RecommendationRequest, db: Session = Depends(get_db)):
     """
     Get course recommendations using the simple knapsack-based recommender.
-    
+
     This endpoint uses a T-shape approach to recommend courses based on:
     - Depth categories (areas of specialization)
     - Breadth categories (areas of general knowledge)
@@ -471,21 +513,22 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
     - Prerequisites and completed courses
     """
     try:
-        logger.info(f"Starting simple recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
-        
+        logger.info(
+            f"Starting simple recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
+
         # Set default current credits if not provided
         current_credits = request.current_credits or {}
-        
+
         # Compute target credits for each category
         targets = compute_targets(
             depth_categories=request.depth_categories,
             breadth_categories=request.breadth_categories,
             max_credits=request.max_credits
         )
-        
+
         # Convert completed courses to set
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
-        
+
         # Get recommendations using knapsack optimization
         recommended_courses = knapsack_recommendation(
             current_credits=current_credits,
@@ -497,12 +540,13 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             target_filters=request.category_target_texts,
             semantic_mode='mandatory'
         )
-        
+
         # Calculate total recommended credits
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
-        
-        logger.info(f"Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
-        
+
+        logger.info(
+            f"Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
+
         return RecommendationResponse(
             recommended_courses=recommended_courses,
             targets=targets,
@@ -512,10 +556,11 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             breadth_categories=request.breadth_categories,
             max_credits=request.max_credits
         )
-        
+
     except Exception as e:
         logger.error(f"Simple recommendation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Simple recommendation failed: {str(e)}")
+
 
 @app.get("/")
 async def root():
@@ -537,7 +582,8 @@ async def root():
             "simple_recommendations": "/recommendations/simple",
             "scheduler_status": "/scheduler/status",
             "trigger_update": "/scheduler/trigger-update",
-            "trigger_cleanup": "/scheduler/trigger-cleanup"
+            "trigger_cleanup": "/scheduler/trigger-cleanup",
+            "trigger_cache_refresh": "/scheduler/trigger-cache-refresh"
         }
     }
 
