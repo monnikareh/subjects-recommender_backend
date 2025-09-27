@@ -189,6 +189,7 @@ class RecommendationRequest(BaseModel):
     fields_of_study: Optional[List[str]] = None
     completed_courses: Optional[List[str]] = None
     faculty: Optional[str] = None
+    category_target_texts: Optional[str] = None
 
 class RecommendationResponse(BaseModel):
     recommended_courses: List[CourseResponse]
@@ -492,7 +493,9 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             max_credits=request.max_credits,
             study_type=request.study_type,
             fields_of_study=request.fields_of_study,
-            completed_courses=completed_courses
+            completed_courses=completed_courses,
+            target_filters=request.category_target_texts,
+            semantic_mode='mandatory'
         )
         
         # Calculate total recommended credits

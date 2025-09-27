@@ -68,26 +68,21 @@ def filter_and_score_courses(
         if c.is_offered != "Ano":
             continue
 
-        # Study type filtering
         if study_type and c.study_type:
             allowed_types = {s.strip().lower() for s in c.study_type.split(",")}
             if study_type.lower() not in allowed_types:
                 continue
 
-        # Fields of study filtering
         if fields_of_study and c.fields_of_study:
             allowed_fields = {s.strip() for s in c.fields_of_study.split(",")}
             if not (set(fields_of_study) & allowed_fields):
                 continue
 
-        # Prerequisites filtering
         if c.prerequisites:
-            # Parse prerequisites more intelligently
+            print(c.prerequisites)
             prereq_text = c.prerequisites.strip()
-            # Skip complex logical expressions for now (they need more sophisticated parsing)
             if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
                 # For complex prerequisites, we'll skip the filtering for now
-                # This allows courses like IB111 and IB113 to be considered
                 # TODO: Implement proper logical prerequisite parsing
                 pass
             else:
@@ -333,7 +328,7 @@ if __name__ == "__main__":
                 study_type="magisterský navazující",
                 target_filters=category_target_texts,
                 semantic_mode=mode,
-                semantic_threshold=0.6  # Lower threshold for demonstration
+                semantic_threshold=0.6
             )
 
             print(f"\nTargets: {targets}")
