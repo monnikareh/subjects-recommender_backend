@@ -538,7 +538,8 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             fields_of_study=request.fields_of_study,
             completed_courses=completed_courses,
             target_filters=request.category_target_texts,
-            semantic_mode='mandatory'
+            semantic_mode='mandatory',
+            semantic_threshold=0.6
         )
 
         # Calculate total recommended credits
