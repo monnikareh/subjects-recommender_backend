@@ -150,6 +150,14 @@ def filter_and_score_courses(
 def compute_targets(depth_categories, breadth_categories, max_credits,
                     depth_ratio=0.7, max_depth_cats=4):
     """Allocate desired credits per category based on T-shape ranking (depth & breadth)."""
+
+    overlap = set(depth_categories) & set(breadth_categories)
+    if overlap:
+        raise ValueError(f"Depth and Breadth can't have overlapping categories: {overlap}")
+
+    if len(set(depth_categories)) != len(depth_categories) or len(set(breadth_categories)) != len(breadth_categories):
+        raise ValueError(f"Depth and Breadth can't have duplicate categories: {depth_categories}, {breadth_categories}")
+
     depth_budget = int(max_credits * depth_ratio)
     breadth_budget = max_credits - depth_budget
 
@@ -163,11 +171,12 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
     }
 
     # --- Breadth allocation ---
-    breadth_weights = list(range(len(breadth_categories), 0, -1))  # e.g. [2,1]
-    total_breadth_w = sum(breadth_weights) if breadth_weights else 1
+    breadth_cats = breadth_categories  # keep all categories
+    breadth_weights = list(range(len(breadth_cats), 0, -1))  # [n, n-1, ..., 1]
+    total_breadth_w = sum(breadth_weights)
     breadth_alloc = {
-        cat: int(breadth_budget * (w / total_breadth_w))
-        for cat, w in zip(breadth_categories, breadth_weights)
+        cat: int(round(breadth_budget * (w / total_breadth_w)))
+        for cat, w in zip(breadth_cats, breadth_weights)
     }
 
     return {**depth_alloc, **breadth_alloc}
@@ -281,19 +290,19 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
 
 
 if __name__ == "__main__":
-    depth = ["Programming & Languages"]
-    breadth = ["Project Management"]
+    depth = ["Project Management", "Programming & Languages"]
+    breadth = ["Natural Language Processing", "Networks & Security", "Information & Society", "Mathematics & Statistics", "Software Engineering","Human-Computer Interaction & Graphic Design"]
 
     print("=== Basic Recommendation (without semantic similarity) ===")
     # Test basic functionality first
-    targets = compute_targets(depth, breadth, max_credits=30, depth_ratio=0.7)
+    targets = compute_targets(depth, breadth, max_credits=120, depth_ratio=0.7)
     current_credits = {cat: 0 for cat in targets}
 
     try:
         chosen = knapsack_recommendation(
             current_credits=current_credits,
             desired_targets=targets,
-            max_credits=30,
+            max_credits=120,
         )
 
         print(f"Targets: {targets}")
@@ -324,7 +333,7 @@ if __name__ == "__main__":
             chosen = knapsack_recommendation(
                 current_credits=current_credits,
                 desired_targets=targets,
-                max_credits=30,
+                max_credits=120,
                 target_filters=category_target_texts,
                 semantic_mode=mode,
                 semantic_threshold=0.5
