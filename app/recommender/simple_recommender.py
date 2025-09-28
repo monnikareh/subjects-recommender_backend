@@ -204,15 +204,24 @@ def get_all_prereqs(course_code, graph, visited=None):
             visited.add(prereq)
             visited |= get_all_prereqs(prereq, graph, visited)
     return visited
+import pulp
 
-
-def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
-                            study_type=None, fields_of_study=None, completed_courses=None,
-                            target_filters=None, semantic_mode="marginal", semantic_threshold=0.7):
+def knapsack_recommendation(
+    current_credits,
+    desired_targets,
+    max_credits=30,
+    study_type=None,
+    fields_of_study=None,
+    completed_courses=None,
+    target_filters=None,
+    semantic_mode="marginal",
+    semantic_threshold=0.7,
+    max_overage=5  # maximum extra credits allowed
+):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
 
-    # Initialize embedding cache with all courses for optimal performance
+    # Initialize embedding cache with all courses
     initialize_cache_with_all_courses(courses)
 
     # --- Step 1: filter + score ---
@@ -229,52 +238,58 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     prob = pulp.LpProblem("course_selection", pulp.LpMaximize)
     x = {c.id: pulp.LpVariable(f"x_{c.id}", cat="Binary") for c in courses}
 
-    # --- Step 2: objective ---
-    prob += pulp.lpSum(values[c.id] * x[c.id] for c in courses)
+    # --- Step 1.2: soft category minimums with slack variables ---
+    slack = {cat: pulp.LpVariable(f"slack_{cat}", lowBound=0) for cat in desired_targets}
 
-    # --- Step 3: credit budget ---
-    prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits
+    for cat, target in desired_targets.items():
+        prob += (
+            pulp.lpSum((c.credits or 0) * x[c.id] for c in courses if c.category == cat)
+            + slack[cat] >= target
+        )
 
-    # --- Step 3.5: Mandatory high-similarity courses (for mandatory mode) ---
+    # --- Step 3: total credit budget with optional overage ---
+    credit_overage = pulp.LpVariable("credit_overage", lowBound=0, upBound=max_overage)
+    prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits + credit_overage
+
+    # --- Step 2: objective with penalties ---
+    penalty_weight = 10
+    overage_penalty = 5
+    prob += (
+        pulp.lpSum(values[c.id] * x[c.id] for c in courses)
+        - pulp.lpSum(penalty_weight * slack[cat] for cat in desired_targets)
+        - overage_penalty * credit_overage
+    )
+
+    # --- Step 3.5: Mandatory high-similarity courses ---
     if semantic_mode == "mandatory" and high_similarity_courses:
         print(f"\nAdding {len(high_similarity_courses)} mandatory high-similarity courses:")
         for course in high_similarity_courses:
-            if course.id in x:  # Make sure course is in the filtered list
-                prob += x[course.id] == 1  # Force selection
+            if course.id in x:
+                prob += x[course.id] == 1
                 print(f"  - {course.course_code}: {course.course_name}")
             else:
                 print(f"  - {course.course_code}: NOT AVAILABLE (filtered out)")
 
-    # --- Step 4: prerequisite constraints with chains ---
+    # --- Step 4: prerequisite constraints ---
     graph = build_prereq_graph(courses)
-    added_prereqs = []  # store tuples of (course_code, prereq_code)
+    added_prereqs = []
 
     for c in courses:
         if not c.prerequisites:
             continue
-
-        # Skip complex logical prerequisites for now
         prereq_text = c.prerequisites.strip()
         if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
-            # Skip complex logical expressions - they need more sophisticated parsing
-            # This allows courses like IB111 and IB113 to be considered without constraint conflicts
             continue
 
-        # all prereqs (direct and indirect)
         all_prereqs = get_all_prereqs(c.course_code, graph)
-
         for prereq_code in all_prereqs:
-            # skip if already completed
             if prereq_code in completed_courses:
                 continue
-
             prereq_course = next((pc for pc in courses if pc.course_code == prereq_code), None)
             if prereq_course:
-                # enforce: x_c <= x_prereq
                 prob += x[c.id] <= x[prereq_course.id]
                 added_prereqs.append((c.course_code, prereq_code))
 
-    # After building constraints, you can log or print
     if added_prereqs:
         print(f"Added {len(added_prereqs)} prerequisite constraints:")
         for course, prereq in added_prereqs:
@@ -288,21 +303,20 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     chosen = [c for c in courses if pulp.value(x[c.id]) == 1]
     return chosen
 
-
 if __name__ == "__main__":
     depth = ["Project Management", "Programming & Languages"]
-    breadth = ["Natural Language Processing", "Networks & Security", "Information & Society", "Mathematics & Statistics", "Software Engineering","Human-Computer Interaction & Graphic Design"]
+    breadth = ["Human-Computer Interaction & Graphic Design", "Natural Language Processing", "Networks & Security"]
 
     print("=== Basic Recommendation (without semantic similarity) ===")
     # Test basic functionality first
-    targets = compute_targets(depth, breadth, max_credits=120, depth_ratio=0.7)
+    targets = compute_targets(depth, breadth, max_credits=50, depth_ratio=0.7)
     current_credits = {cat: 0 for cat in targets}
 
     try:
         chosen = knapsack_recommendation(
             current_credits=current_credits,
             desired_targets=targets,
-            max_credits=120,
+            max_credits=50,
         )
 
         print(f"Targets: {targets}")
@@ -333,8 +347,8 @@ if __name__ == "__main__":
             chosen = knapsack_recommendation(
                 current_credits=current_credits,
                 desired_targets=targets,
-                max_credits=120,
-                target_filters=category_target_texts,
+                max_credits=50,
+                target_filters={},
                 semantic_mode=mode,
                 semantic_threshold=0.5
             )
