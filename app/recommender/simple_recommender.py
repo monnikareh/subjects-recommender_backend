@@ -31,7 +31,8 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.insert(0, project_root)  # insert at 0 to prioritize local packages
 
-from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, initialize_cache_with_all_courses
+from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, \
+    initialize_cache_with_all_courses
 from app.subjects_update.db.database import get_courses_from_database
 import pulp
 from collections import defaultdict
@@ -111,30 +112,32 @@ def filter_and_score_courses(
         # --- semantic similarity bonus ---
         if target_filters and cat in target_filters:
             # Get the target text for this specific category
-            target_text = target_filters[cat]
-            
+            target_texts = [t.strip() for t in target_filters[cat].split(";") if t.strip()]
+
             try:
-                # Use the improved compute_semantic_similarity function
-                # It will automatically use stored embeddings if available
                 course_text = get_embedding_manager().create_course_text(c)
-                similarity = compute_semantic_similarity(course_text, target_text, course_id=c.id)
-                
-                if semantic_mode == "marginal":
-                    # Marginal Gain Scaling Mode: Multiply marginal gain by semantic similarity
-                    score = score * (1 + similarity * 2)  # Scale factor based on similarity
-                    print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, scaled_score={score:.2f}")
-                    
-                elif semantic_mode == "mandatory":
-                    # Mandatory High-Similarity Courses Mode: Mark high-similarity courses as mandatory
-                    if similarity >= semantic_threshold:
-                        high_similarity_courses.append(c)
-                        print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f} - MARKED AS MANDATORY")
-                    else:
-                        # Still add some bonus for lower similarity
-                        semantic_bonus = similarity * 10
-                        score += semantic_bonus
-                        print(f"Course {c.course_code} ({cat}): similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
-                
+                for target_text in target_texts:
+                    similarity = compute_semantic_similarity(course_text, target_text, course_id=c.id)
+
+                    if semantic_mode == "marginal":
+                        # Marginal Gain Scaling Mode: Multiply marginal gain by semantic similarity
+                        score = score * (1 + similarity * 2)  # Scale factor based on similarity
+                        print(
+                            f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f}, scaled_score={score:.2f}")
+
+                    elif semantic_mode == "mandatory":
+                        # Mandatory High-Similarity Courses Mode: Mark high-similarity courses as mandatory
+                        if similarity >= semantic_threshold:
+                            high_similarity_courses.append(c)
+                            print(
+                                f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f} - MARKED AS MANDATORY")
+                        else:
+                            # Still add some bonus for lower similarity
+                            semantic_bonus = similarity * 10
+                            score += semantic_bonus
+                            print(
+                                f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
+
             except Exception as e:
                 print(f"Error computing similarity for {c.course_code}: {e}")
 
@@ -199,7 +202,7 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
                             target_filters=None, semantic_mode="marginal", semantic_threshold=0.7):
     courses = get_courses_from_database(faculty='FI')
     completed_courses = completed_courses or set()
-    
+
     # Initialize embedding cache with all courses for optimal performance
     initialize_cache_with_all_courses(courses)
 
@@ -277,8 +280,6 @@ def knapsack_recommendation(current_credits, desired_targets, max_credits=30,
     return chosen
 
 
-
-
 if __name__ == "__main__":
     depth = ["Programming & Languages"]
     breadth = ["Project Management"]
@@ -308,7 +309,7 @@ if __name__ == "__main__":
     # Test enhanced functionality with semantic similarity
     print("\n=== Enhanced Recommendation with Semantic Similarity ===")
     category_target_texts = {
-        "Programming & Languages": "in Python",
+        "Programming & Languages": "Development in C++; Development in Python",
     }
 
     # Test both semantic modes
@@ -326,7 +327,7 @@ if __name__ == "__main__":
                 max_credits=30,
                 target_filters=category_target_texts,
                 semantic_mode=mode,
-                semantic_threshold=0.6
+                semantic_threshold=0.5
             )
 
             print(f"\nTargets: {targets}")
