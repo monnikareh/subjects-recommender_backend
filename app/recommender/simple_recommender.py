@@ -1,6 +1,3 @@
-import os
-import sys
-
 '''
 🔹 2. LLM-based refinement (contextual & nuanced)
 
@@ -34,10 +31,252 @@ if project_root not in sys.path:
 from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, \
     initialize_cache_with_all_courses
 from app.subjects_update.db.database import get_courses_from_database
-import pulp
 from collections import defaultdict
+import requests
+from openai import OpenAI
+
+from app.logger_definition import logger
 
 import numpy as np
+
+
+# Configure OpenAI client for CERIT-SC Chat AI
+def get_openai_client():
+    """Get OpenAI client configured for CERIT-SC Chat AI."""
+    return OpenAI(
+        base_url="https://chat.ai.e-infra.cz/api",
+        api_key=os.getenv("E_INFRA_API_TOKEN"),
+    )
+
+
+def get_available_models():
+    """
+    Get available models from CERIT-SC Chat AI API.
+    Returns a list of model names.
+    """
+    try:
+        api_key = os.getenv("E_INFRA_API_TOKEN")
+        if not api_key:
+            logger.error("E_INFRA_API_TOKEN environment variable not set")
+            return []
+
+        headers = {"Authorization": f"Bearer {api_key}"}
+        response = requests.get("https://chat.ai.e-infra.cz/api/models", headers=headers)
+        response.raise_for_status()
+
+        data = response.json()
+        models = [model["id"] for model in data.get("data", [])]
+        logger.info(f"Available models: {models}")
+        return models
+
+    except Exception as e:
+        logger.error(f"Error fetching available models: {e}")
+        return []
+
+
+def get_recommended_model():
+    """
+    Get a recommended model from CERIT-SC Chat AI.
+    Prefers guaranteed models, falls back to experimental ones.
+    """
+    available_models = get_available_models()
+
+    # Preferred guaranteed models (in order of preference)
+    guaranteed_models = [
+        "deepseek-r1:latest",
+        "gpt-oss-b120:latest",
+        "qwen3-coder:latest",
+        "qwen2.5-coder:32b-instruct-q8_0"
+    ]
+
+    # Check for guaranteed models first
+    for model in guaranteed_models:
+        if model in available_models:
+            logger.info(f"Using guaranteed model: {model}")
+            return model
+
+    # Fall back to experimental models
+    experimental_models = [
+        "aya-expanse:latest",
+        "mistral-small-3.2:latest",
+        "phi-4:latest"
+    ]
+
+    for model in experimental_models:
+        if model in available_models:
+            logger.info(f"Using experimental model: {model}")
+            return model
+
+    # Fall back to any available model
+    if available_models:
+        logger.warning(f"No preferred models available, using: {available_models[0]}")
+        return available_models[0]
+
+    # Ultimate fallback
+    logger.error("No models available, using default")
+    return "deepseek-r1:latest"
+
+
+def get_available_categories():
+    """
+    Get list of available course categories from the database.
+    Returns a list of category names.
+    """
+    try:
+        courses = get_courses_from_database()
+        categories = list(set(c.category for c in courses if c.category))
+        categories.sort()
+        logger.info(f"Found {len(categories)} available categories")
+        return categories
+    except Exception as e:
+        logger.error(f"Error fetching categories: {e}")
+        return []
+
+
+def map_sentence_to_category(sentence_description, available_categories=None):
+    """
+    Use LLM to map a sentence description to the most appropriate category
+    and generate additional semantic filters.
+    
+    Args:
+        sentence_description: Natural language description of what the user wants to learn
+        available_categories: List of available categories (if None, will fetch from database)
+    
+    Returns:
+        dict: {
+            'category': 'mapped_category_name',
+            'semantic_filter': 'refined_description_for_semantic_matching'
+        }
+    """
+    try:
+        if available_categories is None:
+            available_categories = get_available_categories()
+        
+        if not available_categories:
+            logger.error("No categories available for mapping")
+            return {'category': None, 'semantic_filter': sentence_description}
+        
+        # Prepare the prompt for the LLM
+        categories_text = "\n".join([f"- {cat}" for cat in available_categories])
+        
+        prompt = f"""You are an expert in university course categorization. Your task is to map a user's learning goal to the most appropriate course category and generate a refined description for semantic matching.
+
+Available categories:
+{categories_text}
+
+User's learning goal: "{sentence_description}"
+
+Please analyze the user's goal and:
+1. Select the most appropriate category from the list above
+2. Generate a refined, specific description that would be good for semantic matching with course content
+
+Respond in JSON format:
+{{
+    "category": "exact_category_name_from_list",
+    "semantic_filter": "refined_description_for_semantic_matching"
+}}
+
+Examples:
+- Input: "Programming in C# language" 
+  Output: {{"category": "Programming & Languages", "semantic_filter": "C# programming, .NET development, object-oriented programming"}}
+
+- Input: "I want to learn about machine learning algorithms"
+  Output: {{"category": "Machine Learning & AI", "semantic_filter": "machine learning algorithms, supervised learning, unsupervised learning, neural networks"}}
+
+- Input: "Web development and frontend design"
+  Output: {{"category": "Human-Computer Interaction & Graphic Design", "semantic_filter": "web development, frontend design, user interface, responsive design"}}
+
+Make sure the category exactly matches one from the list above."""
+
+        # Get the LLM client and make the request
+        client = get_openai_client()
+        model = get_recommended_model()
+        
+        response = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": "You are an expert in computer science course categorization. Always respond with valid JSON."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.1,
+            max_tokens=500
+        )
+        
+        # Parse the response
+        content = response.choices[0].message.content.strip()
+        logger.info(f"LLM response for '{sentence_description}': {content}")
+        
+        # Try to parse JSON response
+        import json
+        try:
+            result = json.loads(content)
+            if 'category' in result and 'semantic_filter' in result:
+                # Validate that the category exists in our list
+                if result['category'] in available_categories:
+                    logger.info(f"Successfully mapped '{sentence_description}' to category '{result['category']}'")
+                    return result
+                else:
+                    logger.warning(f"LLM returned invalid category '{result['category']}', using fallback")
+            else:
+                logger.warning("LLM response missing required fields, using fallback")
+        except json.JSONDecodeError as e:
+            logger.warning(f"Failed to parse LLM JSON response: {e}, using fallback")
+        
+        # Fallback: return the original sentence as semantic filter
+        logger.warning(f"Using fallback mapping for '{sentence_description}'")
+        return {
+            'category': None,  # Will be handled by the calling function
+            'semantic_filter': sentence_description
+        }
+        
+    except Exception as e:
+        logger.error(f"Error in map_sentence_to_category: {e}")
+        return {
+            'category': None,
+            'semantic_filter': sentence_description
+        }
+
+def process_sentence_categories(category_sentences_dict, available_categories=None):
+    """
+    Process a dictionary of sentence descriptions and map them to categories.
+    The dictionary format allows specifying the position/index of each sentence.
+    
+    Args:
+        category_sentences_dict: Dict of {index: sentence} (e.g., {0: "Programming in C#", 1: "Machine learning"})
+        available_categories: List of available categories (if None, will fetch from database)
+    
+    Returns:
+        dict: {
+            'mapped_categories': ['category1', 'category2', ...],
+            'semantic_filters': {'category1': 'filter1', 'category2': 'filter2', ...},
+            'index_mapping': {0: 'category1', 1: 'category2', ...}  # Maps original indices to categories
+        }
+    """
+    if available_categories is None:
+        available_categories = get_available_categories()
+    
+    mapped_categories = []
+    semantic_filters = {}
+    index_mapping = {}
+    
+    for index, sentence in category_sentences_dict.items():
+        result = map_sentence_to_category(sentence, available_categories)
+        
+        if result['category']:
+            mapped_categories.append(result['category'])
+            semantic_filters[result['category']] = result['semantic_filter']
+            index_mapping[index] = result['category']
+            logger.info(f"Mapped sentence at index {index} ('{sentence}') to category '{result['category']}'")
+        else:
+            # If no category was found, we'll use the sentence as a custom category
+            # This will be handled by the calling function
+            logger.warning(f"No category found for sentence at index {index}: '{sentence}'")
+    
+    return {
+        'mapped_categories': mapped_categories,
+        'semantic_filters': semantic_filters,
+        'index_mapping': index_mapping
+    }
 
 
 def cosine_similarity(a, b):
@@ -304,6 +543,7 @@ def knapsack_recommendation(
     return chosen
 
 if __name__ == "__main__":
+    '''
     depth = ["Project Management", "Programming & Languages"]
     breadth = ["Human-Computer Interaction & Graphic Design", "Natural Language Processing", "Networks & Security"]
 
@@ -332,7 +572,7 @@ if __name__ == "__main__":
     # Test enhanced functionality with semantic similarity
     print("\n=== Enhanced Recommendation with Semantic Similarity ===")
     category_target_texts = {
-        "Programming & Languages": "Development in C++; Development in Python",
+        "Programming & Languages": "Development in C#",
     }
 
     # Test both semantic modes
@@ -361,6 +601,63 @@ if __name__ == "__main__":
             print(f"\nTotal credits: {sum(c.credits or 0 for c in chosen)}")
         except Exception as e:
             print(f"Error in {description.lower()}: {e}")
+'''
+    # Test new sentence-based functionality with dictionary format
+    print("\n=== Sentence-Based Category Mapping (Dictionary Format) ===")
+    depth = ["Project Management"]
+    breadth = ["Human-Computer Interaction & Graphic Design", "Natural Language Processing", "Networks & Security"]
+    
+    # Dictionary format: {index: sentence} - allows specifying position in the array
+    depth_sentences = {0: "Programming in C# language", 1: "Machine learning and AI"}
+    breadth_sentences = {}
+
+    print("Testing sentence-to-category mapping with dictionary format:")
+    print(f"Depth sentences: {depth_sentences}")
+
+    semantic_filters = {"Project Management": "T-Shape"}
+    available_categories = get_available_categories()
+
+    # Process depth sentences if provided
+    if depth_sentences:
+        logger.info("Processing depth sentences with LLM")
+
+        # Dictionary format: {index: sentence}
+        depth_result = process_sentence_categories(depth_sentences, available_categories)
+
+        for index, category_name in depth_result['index_mapping'].items():
+            depth.insert(index, category_name)
+
+        semantic_filters.update(depth_result['semantic_filters'])
+
+    # Process breadth sentences if provided
+    if breadth_sentences:
+        # Dictionary format: {index: sentence}
+        breadth_result = process_sentence_categories(breadth_sentences, available_categories)
+
+        for index, category_name in breadth_result['index_mapping'].items():
+            depth.insert(index, category_name)
+
+        semantic_filters.update(breadth_result['semantic_filters'])
+
+    # Compute targets using the final categories
+    targets = compute_targets(depth, breadth, max_credits=50, depth_ratio=0.7)
+
+    chosen = knapsack_recommendation(
+        current_credits={},
+        desired_targets=targets,
+        max_credits=50,
+        target_filters=semantic_filters,
+        semantic_mode='mandatory',
+        semantic_threshold=0.5
+    )
+
+    print(depth)
+    print(breadth)
+    print(semantic_filters)
+    print(f"\nTargets: {targets}")
+    print(f"\nChosen courses ({len(chosen)} total):")
+    for course in chosen:
+        print(f"- {course.course_code}: {course.course_name} ({course.credits} ECTS, {course.category})")
 
 '''
     try:
