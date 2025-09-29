@@ -525,14 +525,30 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
 
         # Set default current credits if not provided
         current_credits = request.current_credits or {}
+        
+        # Initialize category_target_texts if not provided
+        if request.category_target_texts is None:
+            request.category_target_texts = {}
+            
+        # Initialize categories lists if not provided
+        if request.depth_categories is None:
+            request.depth_categories = []
+        if request.breadth_categories is None:
+            request.breadth_categories = []
 
-        available_categories = get_available_categories()
+        available_categories = get_available_categories(faculty=request.faculty)
 
         # Process depth sentences if provided
         if request.depth_sentences:
             logger.info("Processing depth sentences with LLM")
+            
+            # Convert string keys to integers if needed
+            if isinstance(request.depth_sentences, dict):
+                depth_sentences = {int(k): v for k, v in request.depth_sentences.items()}
+            else:
+                depth_sentences = request.depth_sentences
 
-            depth_result = process_sentence_categories(request.depth_sentences, available_categories)
+            depth_result = process_sentence_categories(depth_sentences, available_categories)
 
             for index, category_name in depth_result['index_mapping'].items():
                 request.depth_categories.insert(index, category_name)
@@ -541,8 +557,13 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
 
         # Process breadth sentences if provided
         if request.breadth_sentences:
+            # Convert string keys to integers if needed
+            if isinstance(request.breadth_sentences, dict):
+                breadth_sentences = {int(k): v for k, v in request.breadth_sentences.items()}
+            else:
+                breadth_sentences = request.breadth_sentences
 
-            breadth_result = process_sentence_categories(request.breadth_categories, available_categories)
+            breadth_result = process_sentence_categories(breadth_sentences, available_categories)
 
             for index, category_name in breadth_result['index_mapping'].items():
                 request.breadth_categories.insert(index, category_name)
@@ -569,7 +590,8 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             completed_courses=completed_courses,
             target_filters=request.category_target_texts,
             semantic_mode='mandatory',
-            semantic_threshold=0.5
+            semantic_threshold=0.5,
+            faculty=request.faculty
         )
 
         # Calculate total recommended credits

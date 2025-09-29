@@ -1,5 +1,3 @@
-import logger_definition
-
 import pandas as pd
 import numpy as np
 from typing import List, Dict, Optional
@@ -8,12 +6,14 @@ from collections import Counter
 import sys
 import os
 
+# Add the project root to Python path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
-    sys.path.append(project_root)
+    sys.path.insert(0, project_root)
 
-from subjects_update.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database, get_all_faculties
-from subjects_update.db.models import Course
+from app.subjects_update.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database, get_all_faculties
+from app.subjects_update.db.models import Course
+from app.logger_definition import logger
 
 from bertopic import BERTopic
 from sentence_transformers import SentenceTransformer
@@ -21,7 +21,6 @@ from sklearn.cluster import KMeans
 from sklearn.metrics.pairwise import cosine_similarity
 import umap
 
-logger = logger_definition.logger
 
 class BERTopicCategorizer:
     """
@@ -604,52 +603,6 @@ def main():
     logger.info(f"Other faculties: {other_faculties}")
 
     # -------------------------
-    # Process all non-FI faculties with Pure BERTopic
-    # -------------------------
-    logger.info("\n" + "=" * 60)
-    logger.info("PROCESSING NON-FI FACULTIES: Pure BERTopic - Automatic Topic Discovery")
-    logger.info("=" * 60)
-
-    for faculty in other_faculties:
-        logger.info(f"\n--- Processing faculty: {faculty} ---")
-        
-        try:
-            # Get courses for this faculty
-            courses = get_courses_from_database(faculty)
-            if not courses:
-                logger.warning(f"No courses found for faculty {faculty}")
-                continue
-
-            logger.info(f"Found {len(courses)} courses for faculty {faculty}")
-
-            # Create pure BERTopic categorizer
-            categorizer = BERTopicCategorizer(
-                embedding_model="all-MiniLM-L6-v2",
-                min_topic_size=3,
-                use_predefined=False
-            )
-
-            # Categorize courses
-            result = categorizer.categorize_courses(courses)
-
-            if not result.empty:
-                # Save to database
-                categorizer.add_categories_to_database(result)
-                
-                # Save CSV for reference
-                result[["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]].to_csv(
-                    f"results_pure_{faculty}.csv", index=False
-                )
-                
-                avg_confidence = result['Confidence'].mean()
-                logger.info(f"✓ Faculty {faculty}: {len(result)} courses categorized, avg confidence: {avg_confidence:.3f}")
-            else:
-                logger.warning(f"No results for faculty {faculty}")
-
-        except Exception as e:
-            logger.error(f"Failed to process faculty {faculty}: {e}")
-
-    # -------------------------
     # Process FI faculty with Hybrid BERTopic
     # -------------------------
     logger.info("\n" + "=" * 60)
@@ -658,7 +611,7 @@ def main():
 
     for faculty in fi_faculties:
         logger.info(f"\n--- Processing faculty: {faculty} ---")
-        
+
         try:
             # Get courses for FI faculty
             courses = get_courses_from_database(faculty)
@@ -708,14 +661,15 @@ def main():
             if not result.empty:
                 # Save to database
                 categorizer.add_categories_to_database(result)
-                
+
                 # Save CSV for reference
                 result[["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]].to_csv(
                     f"results_hybrid_{faculty}.csv", index=False
                 )
-                
+
                 avg_confidence = result['Confidence'].mean()
-                logger.info(f"✓ Faculty {faculty}: {len(result)} courses categorized, avg confidence: {avg_confidence:.3f}")
+                logger.info(
+                    f"✓ Faculty {faculty}: {len(result)} courses categorized, avg confidence: {avg_confidence:.3f}")
             else:
                 logger.warning(f"No results for faculty {faculty}")
 
@@ -731,6 +685,55 @@ def main():
     logger.info(f"  - FI faculty processed with Hybrid BERTopic: {len(fi_faculties)}")
     logger.info("  - All results saved to database")
     logger.info("  - CSV files generated for reference")
+
+'''
+    # -------------------------
+    # Process all non-FI faculties with Pure BERTopic
+    # -------------------------
+    logger.info("\n" + "=" * 60)
+    logger.info("PROCESSING NON-FI FACULTIES: Pure BERTopic - Automatic Topic Discovery")
+    logger.info("=" * 60)
+
+    for faculty in other_faculties:
+        logger.info(f"\n--- Processing faculty: {faculty} ---")
+        
+        try:
+            # Get courses for this faculty
+            courses = get_courses_from_database(faculty)
+            if not courses:
+                logger.warning(f"No courses found for faculty {faculty}")
+                continue
+
+            logger.info(f"Found {len(courses)} courses for faculty {faculty}")
+
+            # Create pure BERTopic categorizer
+            categorizer = BERTopicCategorizer(
+                embedding_model="all-MiniLM-L6-v2",
+                min_topic_size=3,
+                use_predefined=False
+            )
+
+            # Categorize courses
+            result = categorizer.categorize_courses(courses)
+
+            if not result.empty:
+                # Save to database
+                categorizer.add_categories_to_database(result)
+                
+                # Save CSV for reference
+                result[["course_code", "course_name", "course_name_en", "Category", "goals_en", "outline_en"]].to_csv(
+                    f"results_pure_{faculty}.csv", index=False
+                )
+                
+                avg_confidence = result['Confidence'].mean()
+                logger.info(f"✓ Faculty {faculty}: {len(result)} courses categorized, avg confidence: {avg_confidence:.3f}")
+            else:
+                logger.warning(f"No results for faculty {faculty}")
+
+        except Exception as e:
+            logger.error(f"Failed to process faculty {faculty}: {e}")
+'''
+
 
 
 if __name__ == "__main__":

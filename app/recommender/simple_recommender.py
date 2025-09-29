@@ -117,13 +117,13 @@ def get_recommended_model():
     return "deepseek-r1:latest"
 
 
-def get_available_categories():
+def get_available_categories(faculty=None):
     """
     Get list of available course categories from the database.
     Returns a list of category names.
     """
     try:
-        courses = get_courses_from_database()
+        courses = get_courses_from_database(faculty=faculty)
         categories = list(set(c.category for c in courses if c.category))
         categories.sort()
         logger.info(f"Found {len(categories)} available categories")
@@ -455,9 +455,10 @@ def knapsack_recommendation(
     target_filters=None,
     semantic_mode="marginal",
     semantic_threshold=0.7,
-    max_overage=5  # maximum extra credits allowed
+    max_overage=5,  # maximum extra credits allowed
+    faculty=None  # faculty filter
 ):
-    courses = get_courses_from_database(faculty='FI')
+    courses = get_courses_from_database(faculty=faculty)
     completed_courses = completed_courses or set()
 
     # Initialize embedding cache with all courses
@@ -557,6 +558,7 @@ if __name__ == "__main__":
             current_credits=current_credits,
             desired_targets=targets,
             max_credits=50,
+            faculty='FI'
         )
 
         print(f"Targets: {targets}")
@@ -590,7 +592,8 @@ if __name__ == "__main__":
                 max_credits=50,
                 target_filters={},
                 semantic_mode=mode,
-                semantic_threshold=0.5
+                semantic_threshold=0.5,
+                faculty='FI'
             )
 
             print(f"\nTargets: {targets}")
@@ -648,7 +651,8 @@ if __name__ == "__main__":
         max_credits=50,
         target_filters=semantic_filters,
         semantic_mode='mandatory',
-        semantic_threshold=0.5
+        semantic_threshold=0.5,
+        faculty='FI'  # Default faculty for testing
     )
 
     print(depth)
@@ -665,6 +669,7 @@ if __name__ == "__main__":
             current_credits=current_credits,
             desired_targets=targets,
             max_credits=30,
+            faculty='FI'
         )
 
         print(f"Targets: {targets}")

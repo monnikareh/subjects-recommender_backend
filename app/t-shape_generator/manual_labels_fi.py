@@ -37,6 +37,7 @@ manual_labels = {
     "IA072": "Algorithms & Theory & Logic",
     "IA081": "Mathematics & Statistics",
     "MV013": "Mathematics & Statistics",
+    "MB154": "Mathematics & Statistics",
     "IA085": "Algorithms & Theory & Logic",
     "IA101": "Algorithms & Theory & Logic",
     "IA159": "Algorithms & Theory & Logic",
