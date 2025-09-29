@@ -21,9 +21,8 @@ from app.subjects_update.update_subjects import update_subjects
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
 from app.recommender.simple_recommender import (
-    compute_targets, 
-    knapsack_recommendation,
-    preprocess_sentence_categories
+    compute_targets,
+    knapsack_recommendation, get_available_categories, process_sentence_categories
 )
 from app.recommender.embedder import initialize_cache_with_all_courses
 
@@ -521,46 +520,41 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
     - Mixed approach: combine both methods
     """
     try:
-        # Validate that at least some categories are provided
-        if not request.depth_categories and not request.breadth_categories and not request.depth_sentences and not request.breadth_sentences:
-            raise HTTPException(
-                status_code=400, 
-                detail="At least one of depth_categories, breadth_categories, depth_sentences, or breadth_sentences must be provided"
-            )
+        logger.info(
+            f"Starting simple recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
 
         # Set default current credits if not provided
         current_credits = request.current_credits or {}
 
-        # Preprocess sentence-based categories if provided
-        if request.depth_sentences or request.breadth_sentences:
-            logger.info("Preprocessing sentence-based categories")
-            preprocessed = preprocess_sentence_categories(
-                depth_categories=request.depth_categories,
-                breadth_categories=request.breadth_categories,
-                depth_sentences=request.depth_sentences,
-                breadth_sentences=request.breadth_sentences,
-                max_credits=request.max_credits
-            )
-            
-            # Use preprocessed data
-            targets = preprocessed['targets']
-            semantic_filters = preprocessed['semantic_filters']
-            final_depth_categories = preprocessed['final_depth_categories']
-            final_breadth_categories = preprocessed['final_breadth_categories']
-            
-            # Merge with existing category_target_texts
-            if request.category_target_texts:
-                semantic_filters.update(request.category_target_texts)
-        else:
-            # Traditional approach - no sentence processing needed
-            targets = compute_targets(
-                depth_categories=request.depth_categories or [],
-                breadth_categories=request.breadth_categories or [],
-                max_credits=request.max_credits
-            )
-            semantic_filters = request.category_target_texts or {}
-            final_depth_categories = request.depth_categories or []
-            final_breadth_categories = request.breadth_categories or []
+        available_categories = get_available_categories()
+
+        # Process depth sentences if provided
+        if request.depth_sentences:
+            logger.info("Processing depth sentences with LLM")
+
+            depth_result = process_sentence_categories(request.depth_sentences, available_categories)
+
+            for index, category_name in depth_result['index_mapping'].items():
+                request.depth_categories.insert(index, category_name)
+
+            request.category_target_texts.update(depth_result['semantic_filters'])
+
+        # Process breadth sentences if provided
+        if request.breadth_sentences:
+
+            breadth_result = process_sentence_categories(request.breadth_categories, available_categories)
+
+            for index, category_name in breadth_result['index_mapping'].items():
+                request.breadth_categories.insert(index, category_name)
+
+            request.category_target_texts.update(breadth_result['semantic_filters'])
+
+        # Compute target credits for each category
+        targets = compute_targets(
+            depth_categories=request.depth_categories,
+            breadth_categories=request.breadth_categories,
+            max_credits=request.max_credits
+        )
 
         # Convert completed courses to set
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
@@ -573,17 +567,13 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             study_type=request.study_type,
             fields_of_study=request.fields_of_study,
             completed_courses=completed_courses,
-            target_filters=semantic_filters,
-            semantic_mode=request.semantic_mode,
-            semantic_threshold=request.semantic_threshold
+            target_filters=request.category_target_texts,
+            semantic_mode='mandatory',
+            semantic_threshold=0.5
         )
 
         # Calculate total recommended credits
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
-
-        # Use the final processed categories for response
-        response_depth_categories = final_depth_categories
-        response_breadth_categories = final_breadth_categories
 
         logger.info(
             f"Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
@@ -593,15 +583,14 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             targets=targets,
             total_credits=request.max_credits,
             total_recommended_credits=total_recommended_credits,
-            depth_categories=response_depth_categories,
-            breadth_categories=response_breadth_categories,
+            depth_categories=request.depth_categories,
+            breadth_categories=request.breadth_categories,
             max_credits=request.max_credits
         )
 
     except Exception as e:
         logger.error(f"Simple recommendation failed: {e}")
         raise HTTPException(status_code=500, detail=f"Simple recommendation failed: {str(e)}")
-
 
 @app.get("/")
 async def root():
