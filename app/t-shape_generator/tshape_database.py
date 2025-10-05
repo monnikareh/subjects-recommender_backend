@@ -1,24 +1,24 @@
 # Database-integrated T-shape analysis
 # This version fetches course categories from the database instead of using keyword-based categorization
 
-import re
 import os
-import PyPDF2
-import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.patches as mpatches
-import seaborn as sns
-import unicodedata
+import re
 import sys
-from typing import List, Dict, Optional, Tuple
+import unicodedata
 from functools import lru_cache
+from typing import List, Optional
+
+import PyPDF2
+import matplotlib.patches as mpatches
+import matplotlib.pyplot as plt
+import pandas as pd
 
 # Add project root to path for imports
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
     sys.path.append(project_root)
 
-from app.subjects_update.db.database import get_courses_from_database, courses_to_dataframe
+from app.subjects_update.db.database import get_courses_from_database
 from app.subjects_update.db.models import Course
 from app.logger_definition import logger
 
