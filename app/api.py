@@ -212,6 +212,16 @@ class SemanticScore(BaseModel):
     semantic_score: float
     hybrid_score: float
 
+# Role templates models
+class RoleCategory(BaseModel):
+    name: str
+    description: str
+
+class RoleTemplates(BaseModel):
+    role: str
+    depth_categories: List[RoleCategory]
+    breadth_categories: List[RoleCategory]
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events"""
@@ -629,6 +639,7 @@ async def root():
             "teachers": "/teachers",
             "guarantors": "/guarantors",
             "categories": "/categories",
+            "roles": "/roles",
             "course_by_code": "/courses/{course_code}",
             "tshape_analyze": "/tshape/analyze",
             "simple_recommendations": "/recommendations/simple",
@@ -845,6 +856,98 @@ async def get_categories(
 
     categories = query.all()
     return [category[0] for category in categories if category[0]]
+
+@app.get("/roles", response_model=List[RoleTemplates])
+async def get_role_templates():
+    """
+    Get list of all role templates with their depth and breadth categories.
+    
+    This endpoint reads JSON files from the tshape_templates folder and returns
+    the role name (from filename) along with their depth and breadth categories.
+    """
+    try:
+        import json
+        from pathlib import Path
+        
+        # Path to the tshape_templates folder
+        templates_path = Path("app/t-shape_generator/tshape_templates")
+        
+        if not templates_path.exists():
+            raise HTTPException(status_code=404, detail="Templates folder not found")
+        
+        role_templates = []
+        
+        # Get all JSON files in the templates folder
+        json_files = list(templates_path.glob("*.json"))
+        
+        for json_file in json_files:
+            try:
+                # Extract role name from filename (remove .json extension)
+                role_name = json_file.stem
+                
+                # Read and parse the JSON file
+                with open(json_file, 'r', encoding='utf-8') as f:
+                    data = json.load(f)
+                
+                # Handle different JSON structures
+                if "Depth" in data and "Breadth" in data:
+                    # Direct structure: {"Depth": {...}, "Breadth": {...}}
+                    depth_data = data["Depth"]
+                    breadth_data = data["Breadth"]
+                else:
+                    # Look for nested structure - check if any key contains Depth and Breadth
+                    role_data = None
+                    for key, value in data.items():
+                        if isinstance(value, dict) and "Depth" in value and "Breadth" in value:
+                            role_data = value
+                            break
+                    
+                    if role_data:
+                        depth_data = role_data.get("Depth", {})
+                        breadth_data = role_data.get("Breadth", {})
+                    else:
+                        # Skip files that don't match expected structure
+                        logger.warning(f"Skipping {json_file.name}: unexpected structure")
+                        continue
+                
+                # Convert depth categories
+                depth_categories = []
+                for category_name, description in depth_data.items():
+                    depth_categories.append(RoleCategory(
+                        name=category_name,
+                        description=description
+                    ))
+                
+                # Convert breadth categories
+                breadth_categories = []
+                for category_name, description in breadth_data.items():
+                    breadth_categories.append(RoleCategory(
+                        name=category_name,
+                        description=description
+                    ))
+                
+                # Create role template
+                role_template = RoleTemplates(
+                    role=role_name,
+                    depth_categories=depth_categories,
+                    breadth_categories=breadth_categories
+                )
+                
+                role_templates.append(role_template)
+                
+            except (json.JSONDecodeError, KeyError, Exception) as e:
+                logger.warning(f"Error processing {json_file.name}: {e}")
+                continue
+        
+        if not role_templates:
+            raise HTTPException(status_code=404, detail="No valid role templates found")
+        
+        logger.info(f"Loaded {len(role_templates)} role templates")
+        return role_templates
+        
+    except Exception as e:
+        logger.error(f"Failed to load role templates: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to load role templates: {str(e)}")
 
 if __name__ == "__main__":
     import uvicorn

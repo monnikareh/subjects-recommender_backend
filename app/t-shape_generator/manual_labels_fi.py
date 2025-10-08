@@ -71,7 +71,7 @@ manual_labels = {
     # "IV120": "Algorithms & Theory & Logic",
     "IV124": "Networks & Security",
     "IV126": "Machine Learning & AI",
-    "IV128": "Informatics & Society",
+    "IV128": "Information & Society",
     "IV131": "Mathematics & Statistics",
     "MA009": "Mathematics & Statistics",
     "MA012": "Mathematics & Statistics",
