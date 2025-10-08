@@ -1,0 +1,19 @@
+{
+  "Depth": {
+      "Leadership & People Management": "people management, leadership, team building, coaching, delegation, conflict resolution",
+      "Communication & Soft Skills": "time management, social skills, collaboration, people management, leadership, teamwork, adaptability, conflict resolution, presentation skills, critical communication"
+    },
+    "Breadth": {
+      "Critical Thinking, Problem Solving & Decision Making": "problem solving, decision making, critical thinking, prioritization, risk assessment",
+      "Technical Knowledge & Software Development": "software development, architecture, coding principles, version control",
+      "Time Management": "prioritization, scheduling, delegation, goal setting, productivity",
+      "Agile Methodologies & Strategic Planning": "Scrum, Kanban, sprint, roadmap, KPI, OKR",
+      "Research & Analytical Skills": "data analysis, research, metrics, experimentation, reporting",
+      "Machine Learning & AI": "AI basics, ML lifecycle, data analysis, predictive models, automation",
+      "Business & Finance Knowledge": "budgeting, ROI, forecasting, cost-benefit, business strategy",
+      "Quality Assurance & Testing": "QA strategy, test planning, automated testing, defect tracking, UAT",
+      "Security": "cybersecurity, compliance, data privacy, risk management, access control",
+      "User Experience (UX/UI) & Design": "UX design, usability testing, prototyping, accessibility, user research",
+      "Technical Writing": "documentation, SOPs, technical reports, clarity, knowledge sharing"
+    }
+}

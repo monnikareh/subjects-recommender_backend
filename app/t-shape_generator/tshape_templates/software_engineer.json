@@ -1,0 +1,16 @@
+{
+  "Depth": {
+      "Software Engineering": "software design, software architecture, design patterns, code optimization, refactoring, scalability, maintainability, software lifecycle, continuous integration, continuous deployment, ci/cd",
+      "Operating Systems": "Linux, Unix, Windows, macOS, process management, file systems, system calls, shell scripting, virtualization, containers, Docker, Kubernetes",
+      "Computer Systems & Architecture": "computer architecture, multithreading, memory management, performance tuning, low-level programming, hardware-software integration",
+      "Programming & Languages": "development, testing, writing tests, debugging, frontend, backend, API development, Git, version control"
+    },
+    "Breadth": {
+      "Networks & Security": "network protocols, HTTP, HTTPS, DNS, encryption, authentication, authorization, firewalls, penetration testing, cybersecurity",
+      "Algorithms & Theory & Logic": "critical thinking, problem solving, decision making, data structures, algorithm design, computational complexity, logic programming, optimization, recursion, graph theory",
+      "Database & Data Management": "database, SQL, NoSQL, database design, data modeling, indexing, data warehousing, data integrity",
+      "Project Management": "project management, agile methodologies, agile principles, strategic planning, stakeholder management, risk management",
+      "Machine Learning & AI": "neural networks, supervised learning, unsupervised learning, model training, data preprocessing, NLP, computer vision, recommendation systems",
+      "Communication & Soft Skills": "time management, social skills, collaboration, people management, leadership, teamwork, adaptability, conflict resolution, presentation skills, critical communication"
+    }
+}

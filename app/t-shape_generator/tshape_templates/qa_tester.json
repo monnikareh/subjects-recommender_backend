@@ -1,0 +1,16 @@
+{
+  "Depth": {
+      "Quality & Testing": "quality engineering, quality engineer, automation, testing, quality assurance, tester, consultant, testing pipelines, test automation, QA strategy",
+      "Technical Skills": "IT skills, coding, frontend, backend, IT software, software development, programming, debugging, API testing, scripting"
+    },
+    "Breadth": {
+      "Communication & Collaboration": "communication, teamwork, collaboration, feedback, documentation",
+      "Research & Analytics": "data analysis, metrics, reporting, root cause analysis, experimentation",
+      "Agile": "Scrum, Kanban, sprint, backlog, iterative improvement",
+      "Databases": "SQL, database testing, data validation, data modeling, query optimization",
+      "AI & ML": "machine learning basics, model testing, predictive analytics, data preprocessing, AI validation",
+      "Networks & Security": "network protocols, cybersecurity basics, access control, vulnerability testing, encryption",
+      "UX/UI & Design": "usability testing, accessibility, user flows, prototyping, interface validation",
+      "DevOps & Cloud": "CI/CD, Docker, Kubernetes, cloud environments, automation pipelines"
+    }
+}

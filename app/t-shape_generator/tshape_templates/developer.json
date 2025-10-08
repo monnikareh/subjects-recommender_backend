@@ -1,0 +1,18 @@
+{
+  "Depth": {
+      "Programming & Languages": "development, testing, writing tests, debugging, frontend, backend, API development, Git, version control",
+      "Software Engineering": "software design, software architecture, design patterns, code optimization, refactoring, scalability, maintainability, software lifecycle, continuous integration, continuous deployment, ci/cd",
+      "Algorithms & Theory & Logic": "critical thinking, problem solving, decision making, data structures, algorithm design, computational complexity, logic programming, optimization, recursion, graph theory",
+      "Computer Systems & Architecture": "computer architecture, multithreading, memory management, performance tuning, low-level programming, hardware-software integration"
+    },
+    "Breadth": {
+      "Database & Data Management": "database, SQL, NoSQL, database design, data modeling, indexing, data warehousing, data integrity",
+      "Networks & Security": "network protocols, HTTP, HTTPS, DNS, encryption, authentication, authorization, firewalls, penetration testing, cybersecurity",
+      "Machine Learning & AI": "neural networks, supervised learning, unsupervised learning, model training, data preprocessing, NLP, computer vision, recommendation systems",
+      "Operating Systems": "Linux, Unix, Windows, macOS, process management, file systems, system calls, shell scripting, virtualization, containers, Docker, Kubernetes",
+      "Human-Computer Interaction & Graphic Design": "design, graphic design, service design, UX/UI design, accessibility, usability testing",
+      "Data Science & Big Data": "data analysis, data visualization, data science, big data, statistical modeling, data pipelines, dashboards",
+      "Project Management": "project management, agile methodologies, agile principles, strategic planning, stakeholder management, risk management",
+      "Communication & Soft Skills": "time management, social skills, collaboration, people management, leadership, teamwork, adaptability, conflict resolution, presentation skills, critical communication"
+    }
+}
