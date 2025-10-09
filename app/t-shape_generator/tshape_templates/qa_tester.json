@@ -4,13 +4,13 @@
       "Technical Skills": "IT skills, coding, frontend, backend, IT software, software development, programming, debugging, API testing, scripting"
     },
     "Breadth": {
-      "Communication & Collaboration": "communication, teamwork, collaboration, feedback, documentation",
-      "Research & Analytics": "data analysis, metrics, reporting, root cause analysis, experimentation",
+      "Communication & Collaboration": "communication, teamwork, collaboration, feedback, documentation, soft skills",
+      "Research & Analytics": "research, data analysis, analytics, statistics, metrics, problem investigation, reporting",
       "Agile": "Scrum, Kanban, sprint, backlog, iterative improvement",
-      "Databases": "SQL, database testing, data validation, data modeling, query optimization",
-      "AI & ML": "machine learning basics, model testing, predictive analytics, data preprocessing, AI validation",
-      "Networks & Security": "network protocols, cybersecurity basics, access control, vulnerability testing, encryption",
-      "UX/UI & Design": "usability testing, accessibility, user flows, prototyping, interface validation",
+      "Databases": "SQL, data, database, queries, data validation, database troubleshooting, data management",
+      "AI & ML": "ai, machine learning, machine learning basics, model testing, predictive analytics, data preprocessing, AI validation",
+      "Networks & Security": "networks, network protocols, cybersecurity basics, access control, vulnerability testing, encryption",
+      "UX/UI & Design": "ux, ui, usability testing, accessibility, user feedback, interface evaluation, prototyping",
       "DevOps & Cloud": "CI/CD, Docker, Kubernetes, cloud environments, automation pipelines"
     }
 }

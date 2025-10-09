@@ -1,19 +1,17 @@
 {
   "Depth": {
-      "Leadership & People Management": "people management, leadership, team building, coaching, delegation, conflict resolution",
-      "Communication & Soft Skills": "time management, social skills, collaboration, people management, leadership, teamwork, adaptability, conflict resolution, presentation skills, critical communication"
+      "Leadership & People Management": "team leadership, coaching, delegation, conflict resolution, people management, leadership, team building, conflict",
+      "Communication & Soft Skills": "soft skills, social skills, collaboration, presentation skills, critical communication"
     },
     "Breadth": {
-      "Critical Thinking, Problem Solving & Decision Making": "problem solving, decision making, critical thinking, prioritization, risk assessment",
-      "Technical Knowledge & Software Development": "software development, architecture, coding principles, version control",
-      "Time Management": "prioritization, scheduling, delegation, goal setting, productivity",
-      "Agile Methodologies & Strategic Planning": "Scrum, Kanban, sprint, roadmap, KPI, OKR",
-      "Research & Analytical Skills": "data analysis, research, metrics, experimentation, reporting",
-      "Machine Learning & AI": "AI basics, ML lifecycle, data analysis, predictive models, automation",
-      "Business & Finance Knowledge": "budgeting, ROI, forecasting, cost-benefit, business strategy",
+      "Software Development": "programming,  software engineering, technical knowledge, software knowledge, product knowledge, SDLC, architecture, coding principles",
+      "Project & Program Management": "project management, agile methodologies, agile principles, strategic planning, agile, roadmap, risk management",
+      "Research & Analytics": "research, data analysis, analytics, statistics, metrics, problem investigation, reporting",
+      "Machine Learning & AI": "AI basics, machine learning, predictive modeling, data analysis, automation",
+      "Business & Finance Knowledge": "budgeting, ROI, forecasting, business strategy, cost-benefit",
       "Quality Assurance & Testing": "QA strategy, test planning, automated testing, defect tracking, UAT",
-      "Security": "cybersecurity, compliance, data privacy, risk management, access control",
-      "User Experience (UX/UI) & Design": "UX design, usability testing, prototyping, accessibility, user research",
+      "Security": "cybersecurity basics, risk management, compliance, data privacy, access control",
+      "UX/UI Design": "ux design, ui design, usability testing, prototyping, accessibility, user research",
       "Technical Writing": "documentation, SOPs, technical reports, clarity, knowledge sharing"
     }
 }

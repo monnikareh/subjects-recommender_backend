@@ -948,7 +948,3 @@ async def get_role_templates():
     except Exception as e:
         logger.error(f"Failed to load role templates: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to load role templates: {str(e)}")
-
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)

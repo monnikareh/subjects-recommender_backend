@@ -4,11 +4,11 @@
       "Communication & Collaboration": "communication, collaboration, active listening, feedback, teamwork, interpersonal skills"
     },
     "Breadth": {
-      "Research & Analytics": "data analysis, metrics, root cause analysis, problem investigation, reporting",
-      "Databases": "SQL, database queries, data validation, database troubleshooting, data management",
+      "Research & Analytics": "research, data analysis, analytics, statistics, metrics, problem investigation, reporting",
+      "Databases": "SQL, data, database, queries, data validation, database troubleshooting, data management",
       "Security": "cybersecurity basics, access control, data privacy, vulnerability awareness, secure practices",
       "QA & Testing": "quality assurance, testing, bug reporting, test execution, process validation",
-      "UX/UI & Design": "usability testing, accessibility, user feedback, interface evaluation, prototyping",
-      "Networks": "network troubleshooting, network protocols, connectivity, LAN/WAN basics, IT networking"
+      "UX/UI & Design": "ux, ui, usability testing, accessibility, user feedback, interface evaluation, prototyping",
+      "Networks": "networks, network troubleshooting, network protocols, connectivity, LAN/WAN basics"
     }
 }

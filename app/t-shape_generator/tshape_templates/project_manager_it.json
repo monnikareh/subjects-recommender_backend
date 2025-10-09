@@ -1,0 +1,16 @@
+{
+  "Depth": {
+      "Project & Program Management": "project management, agile methodologies, agile principles, strategic planning, agile, roadmap, risk management",
+      "Communication & Soft Skills": "soft skills, team leadership, coaching, delegation, conflict resolution, communication, soft skills, negotiation, presentation, collaboration, teamwork"
+    },
+    "Breadth": {
+      "Research & Analytics": "research, data analysis, analytics, statistics, metrics, problem investigation, reporting",
+      "Software Development": "programming,  software engineering, technical knowledge, software knowledge, product knowledge, SDLC, architecture, coding principles",
+      "Machine Learning & AI": "AI basics, machine learning, predictive modeling, data analysis, automation",
+      "Business & Finance Knowledge": "budgeting, ROI, forecasting, business strategy, cost-benefit",
+      "Security": "cybersecurity basics, risk management, compliance, data privacy, access control",
+      "Quality Assurance & Testing": "QA strategy, test planning, automated testing, defect tracking, UAT",
+      "Technical Writing": "documentation, SOPs, technical reports, clarity, knowledge sharing",
+      "UX/UI Design": "ux design, ui design, usability testing, prototyping, accessibility, user research"
+    }
+}
