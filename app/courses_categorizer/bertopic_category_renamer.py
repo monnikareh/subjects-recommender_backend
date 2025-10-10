@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 import os
 import sys
 import json
@@ -39,12 +40,13 @@ def _extract_json_object(text: str) -> Optional[str]:
             elif ch == "}":
                 depth -= 1
                 if depth == 0:
-                    candidate = text[start : i + 1]
-                    return candidate
+                    return text[start : i + 1]
     return None
 
 
 def _chunk_list(items: List[str], chunk_size: int) -> List[List[str]]:
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be > 0")
     return [items[i : i + chunk_size] for i in range(0, len(items), chunk_size)]
 
 
@@ -53,11 +55,6 @@ def generate_meaningful_category_names(
     context_note: Optional[str] = None,
     batch_size: int = 100,
 ) -> Dict[str, str]:
-    """
-    Ask the LLM to propose concise, human-friendly names for given category labels.
-
-    Returns a mapping {original: improved}.
-    """
     if not raw_categories:
         logger.warning("No categories provided to rename.")
         return {}
@@ -67,15 +64,14 @@ def generate_meaningful_category_names(
         "Prefer common academic/industry phrasing, avoid jargon and abbreviations unless standard (e.g. NLP). "
         "Do not invent new topics not present in the original label."
     )
-
     if context_note:
         guidance += f" Context: {context_note.strip()}"
 
     client = get_openai_client()
     model = get_recommended_model()
-
     full_mapping: Dict[str, str] = {}
-    for batch in _chunk_list(raw_categories, max(1, batch_size)):
+
+    for batch in _chunk_list(raw_categories, batch_size):
         categories_text = "\n".join(f"- {c}" for c in batch)
         prompt = f"""You are helping to improve names of topic clusters (from BERTopic) used to categorize university courses.
 
@@ -96,10 +92,7 @@ Constraints:
         completion = client.chat.completions.create(
             model=model,
             messages=[
-                {
-                    "role": "system",
-                    "content": "You are an expert academic program curator. Always reply with valid JSON only.",
-                },
+                {"role": "system", "content": "You are an expert academic program curator. Always reply with valid JSON only."},
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
@@ -108,8 +101,6 @@ Constraints:
         )
 
         content = completion.choices[0].message.content.strip()
-        logger.info(f"LLM batch response length: {len(content)} characters for {len(batch)} categories")
-
         json_text = content
         if not (json_text.startswith("{") and json_text.endswith("}")):
             extracted = _extract_json_object(content)
@@ -119,10 +110,9 @@ Constraints:
         try:
             mapping = json.loads(json_text)
         except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse LLM JSON for batch: {e}. Falling back to identity for this batch.")
+            logger.error(f"Failed to parse LLM JSON for batch: {e}. Falling back to identity mapping for this batch.")
             mapping = {c: c for c in batch}
 
-        # Basic validation for the batch
         for c in batch:
             val = mapping.get(c, c)
             if not isinstance(val, str) or not val.strip():
@@ -134,20 +124,19 @@ Constraints:
 
 def load_all_categories(faculty: Optional[str] = None) -> List[str]:
     """
-    Reuse the helper that aggregates unique categories from the courses table.
+    Load all categories and keep only those that start with a number.
     """
     categories = get_available_categories(faculty=faculty)
-    # Ensure deterministic order for reproducibility
-    categories = sorted(set(categories))
-    logger.info(f"Loaded {len(categories)} unique categories from database.")
-    return categories
+    # Keep only those starting with a digit (e.g. "1. Something", "02 - Topic")
+    numeric_categories = [c for c in categories if c and c[0].isdigit()]
+    numeric_categories = sorted(set(numeric_categories))
+    logger.info(
+        f"Loaded {len(categories)} total categories, {len(numeric_categories)} starting with a number (faculty={faculty})."
+    )
+    return numeric_categories
 
 
 def save_mapping(mapping: Dict[str, str], out_path: Optional[str] = None) -> str:
-    """
-    Save the mapping to JSON. If out_path is not provided, create a timestamped file
-    under app/t-shape_generator/.
-    """
     if not out_path:
         timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
         out_dir = os.path.dirname(__file__)
@@ -160,64 +149,51 @@ def save_mapping(mapping: Dict[str, str], out_path: Optional[str] = None) -> str
     return out_path
 
 
-def main():
-    import argparse
-
-    parser = argparse.ArgumentParser(
-        description="Generate human-friendly category names using an LLM."
-    )
-    parser.add_argument(
-        "--faculty",
-        type=str,
-        default=None,
-        help="Optional faculty code to filter courses (e.g., FI, FF, ESF).",
-    )
-    parser.add_argument(
-        "--context",
-        type=str,
-        default=None,
-        help="Optional context note to guide naming (e.g., program/faculty specifics).",
-    )
-    parser.add_argument(
-        "--out",
-        type=str,
-        default=None,
-        help="Optional output JSON path for the mapping.",
-    )
-    parser.add_argument(
-        "--batch-size",
-        type=int,
-        default=100,
-        help="Number of categories per LLM request (recommend 50-200).",
-    )
-
-    args = parser.parse_args()
-
-    # Ensure token exists
+def run_for_faculties(
+    faculties: Optional[List[Optional[str]]] = None,
+    context: Optional[str] = None,
+    out_dir: Optional[str] = None,
+    batch_size: int = 100,
+) -> None:
+    """
+    Direct-call version of main().
+    Example:
+        run_for_faculties(["FI", "FF"], context="Faculty-specific terminology", out_dir="outputs/")
+    """
     if not os.getenv("E_INFRA_API_TOKEN"):
-        logger.error(
-            "E_INFRA_API_TOKEN environment variable is not set. Cannot contact LLM service."
+        raise RuntimeError("E_INFRA_API_TOKEN environment variable is not set. Cannot contact LLM service.")
+
+    faculties = faculties or [None]  # if empty, run once for all
+    for faculty in faculties:
+        logger.info(f"=== Processing faculty: {faculty or 'ALL'} ===")
+        raw_categories = load_all_categories(faculty=faculty)
+        if not raw_categories:
+            logger.warning(f"No numeric-starting categories found for faculty={faculty}. Skipping.")
+            continue
+
+        mapping = generate_meaningful_category_names(
+            raw_categories, context_note=context, batch_size=batch_size
         )
-        sys.exit(1)
 
-    raw_categories = load_all_categories(faculty=args.faculty)
-    if not raw_categories:
-        logger.error("No categories found in database.")
-        sys.exit(2)
+        preview = dict(list(mapping.items())[:10])
+        logger.info(f"Preview of mapping (first 10) for faculty={faculty}: {json.dumps(preview, ensure_ascii=False)}")
 
-    mapping = generate_meaningful_category_names(
-        raw_categories, context_note=args.context, batch_size=max(1, args.batch_size)
-    )
+        if out_dir:
+            os.makedirs(out_dir, exist_ok=True)
+            faculty_tag = faculty if faculty else "ALL"
+            timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            out_path = os.path.join(out_dir, f"category_name_mapping_{faculty_tag}_{timestamp}.json")
+        else:
+            out_path = None
 
-    # Emit a compact preview to stdout
-    preview = {k: mapping[k] for k in list(mapping.keys())[:10]}
-    logger.info(f"Preview of mapping (first 10): {json.dumps(preview, ensure_ascii=False)}")
-
-    out_path = save_mapping(mapping, out_path=args.out)
-    print(out_path)
+        save_mapping(mapping, out_path=out_path)
 
 
+# Example usage if you run this directly (no CLI):
 if __name__ == "__main__":
-    main()
-
-
+    run_for_faculties(
+        faculties=["FI"],  # [] for all faculties
+        context="Faculty-specific academic topics",
+        out_dir="./outputs",
+        batch_size=100,
+    )

@@ -547,7 +547,6 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             request.breadth_categories = []
 
         available_categories = get_available_categories(faculty=request.faculty)
-
         # Process depth sentences if provided
         if request.depth_sentences:
             logger.info("Processing depth sentences with LLM")
@@ -586,7 +585,6 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             breadth_categories=request.breadth_categories,
             max_credits=request.max_credits
         )
-
         # Convert completed courses to set
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
 
@@ -599,7 +597,7 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             fields_of_study=request.fields_of_study,
             completed_courses=completed_courses,
             target_filters=request.category_target_texts,
-            semantic_mode='mandatory',
+            semantic_mode='marginal',
             semantic_threshold=0.5,
             faculty=request.faculty
         )
