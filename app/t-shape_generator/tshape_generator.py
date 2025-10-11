@@ -1,6 +1,3 @@
-# Database-integrated T-shape analysis
-# This version fetches course categories from the database instead of using keyword-based categorization
-
 import os
 import re
 import sys
@@ -18,8 +15,8 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.append(project_root)
 
-from app.subjects_update.db.database import get_courses_from_database
-from app.subjects_update.db.models import Course
+from app.db.database import get_courses_from_database
+from app.db.models import Course
 from app.logger_definition import logger
 
 # --- CACHED DATABASE CONNECTION ---
@@ -34,7 +31,6 @@ def get_database_courses():
         logger.error(f"Failed to load courses from database: {e}")
         return []
 
-# --- FUNCTIONS ---
 def normalize_text(text):
     """Converts ligatures like ﬁ → fi, removes weird unicode spaces"""
     text = unicodedata.normalize("NFKD", text)
@@ -108,7 +104,6 @@ def find_course_in_database(course_name: str, database_courses: List[Course]) ->
     Returns:
         Matching Course object or None if not found
     """
-    # Extract course code from the name (e.g., "IA011" or "TI9006a" from "IA011 Introduction to Algorithms")
     course_code_match = re.search(r'^([A-Z]+\d+[A-Za-z]*)', course_name.strip())
     if not course_code_match:
         return None
@@ -511,38 +506,3 @@ def analyze_syllabus_database(syllabus_path,
         "matched_subjects": subjects_df['Matched_Course_Code'].notna().sum(),
         "unmatched_subjects": subjects_df['Matched_Course_Code'].isna().sum()
     }
-
-
-# Example usage
-if __name__ == "__main__":
-    try:
-        # Test with a sample PDF
-        pdf_path = "sylaby_abs_predmetu_mjmeuvtt.pdf"
-
-        if os.path.exists(pdf_path):
-            results = analyze_syllabus_database(pdf_path)
-            print("\n" + "=" * 60)
-            print("DATABASE-BASED T-SHAPE ANALYSIS RESULTS")
-            print("=" * 60)
-            print(f"Study field: {results.get('study_field', 'Unknown')}")
-            print(f"Depth: {results.get('depth', 0)}")
-            print(f"Breadth: {results.get('breadth', 0)}")
-            print(f"Depth categories: {results.get('depth_categories', [])}")
-            print(f"Breadth categories: {results.get('breadth_categories', [])}")
-            print(f"Database courses used: {results.get('database_courses_used', 0)}")
-            print(f"Matched subjects: {results.get('matched_subjects', 0)}")
-            print(f"Unmatched subjects: {results.get('unmatched_subjects', 0)}")
-
-            print(
-                "\nAnalysis complete! Check the generated PNG files for visualizations and CSV for the subjects table.")
-            print("\nTo see the T-shape plots interactively, use:")
-            print("results = analyze_syllabus_database('sylaby_abs_predmetu_mjmeuvtt.pdf', interactive_plots=True)")
-        else:
-            print(f"PDF file not found: {pdf_path}")
-            print("Please provide a valid PDF path or place the PDF in the current directory.")
-
-    except Exception as e:
-        print(f"Error: {e}")
-        import traceback
-
-        traceback.print_exc()
