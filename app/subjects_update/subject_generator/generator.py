@@ -13,19 +13,15 @@ ISCREDS_COOKIE = os.getenv("ISCREDS_COOKIE")
 ISSESSION_ISCREDS_COOKIE = os.getenv("ISSESSION_ISCREDS_COOKIE")
 download_dir = os.path.join(Path.home(), 'Downloads')
 
-# --- Faculties ---
 faculties = ["lf", "ff", "prf", "fss", "přf", "fi", "pdf", "esf"]
 
-# --- HTTP session setup ---
 session = requests.Session()
 
-# Set up cookies for authentication
 cookies = {
     '__Host-iscreds': ISCREDS_COOKIE,
     '__Host-issession-iscreds': ISSESSION_ISCREDS_COOKIE
 }
 
-# Headers for requests
 headers = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                   "(KHTML, like Gecko) Chrome/139.0.0.0 Safari/537.36",
@@ -65,7 +61,6 @@ def generate_subjects_info_faculty(faculty):
             file_content = f.read()
         files["keyfile"] = (f"prezentator-input_{faculty}.txt", file_content, "text/plain")
 
-        # Send POST request
         logger.info(f"Submitting form for faculty {faculty}...")
         logger.info(f"Form data: {data}")
         logger.info(f"Cookies: {cookies}")

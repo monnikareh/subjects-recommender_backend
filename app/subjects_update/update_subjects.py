@@ -1,9 +1,8 @@
-from app.subjects_update.db.data_processor import parse_courses, parse_courses_for_faculty
+from app.subjects_update.data_processor import parse_courses, parse_courses_for_faculty
 from app.logger_definition import logger
-from app.subjects_update.db.database import create_tables, test_connection, save_courses_if_not_exists, \
-    save_courses_to_database
-from app.subjects_update.subject_generator.generator import generate_subjects_info_all_faculties, \
-    generate_subjects_info_faculty
+from app.db.database import create_tables, test_connection, save_courses_to_database
+from app.subjects_update.subject_generator.generator import generate_subjects_info_faculty
+
 
 def update_subjects(faculty=None):
     """
@@ -14,9 +13,9 @@ def update_subjects(faculty=None):
     """
     logger.info("=== Starting subject update job ===")
     try:
-      #  if not generate_subjects_info_faculty("fi"):
-      #      logger.error("Something went wrong while generating the subjects info.")
-      #      return
+        if not generate_subjects_info_faculty(faculty):
+            logger.error("Something went wrong while generating the subjects info.")
+            return
 
         if not test_connection():
             logger.error("DB connection failed")
@@ -26,7 +25,6 @@ def update_subjects(faculty=None):
             logger.error("Table creation failed")
             return
 
-        # Parse courses for specific faculty or all faculties
         if faculty:
             logger.info(f"Parsing courses for faculty: {faculty}")
             courses = parse_courses_for_faculty(faculty)
@@ -45,4 +43,4 @@ def update_subjects(faculty=None):
         logger.info("=== Subject update job finished ===")
 
 if __name__ == "__main__":
-    update_subjects(faculty='fi')
+    update_subjects(faculty='')

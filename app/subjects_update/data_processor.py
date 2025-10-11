@@ -2,7 +2,7 @@ import os
 import re
 from pathlib import Path
 
-from app.subjects_update.db.models import Course
+from app.db.models import Course
 
 
 def latest_xml_files_by_faculty():
@@ -12,15 +12,12 @@ def latest_xml_files_by_faculty():
     
     faculty_files = {}
     
-    # Scan each faculty folder
     for faculty_dir in folder.iterdir():
         if faculty_dir.is_dir():
             faculty_name = faculty_dir.name
-            # Find all XML files in this faculty folder
             xml_files = [f for f in faculty_dir.glob('prezentator-output-*.xml') if f.is_file()]
             
             if xml_files:
-                # Get the latest file for this faculty
                 latest_file = max(xml_files, key=lambda f: f.name)
                 faculty_files[faculty_name] = latest_file
                 print(f"Found latest file for faculty {faculty_name}: {latest_file.name}")
@@ -46,7 +43,6 @@ def parse_courses_for_faculty(faculty_name):
     with open(xml_file, 'r', encoding='utf-8') as f:
         content = f.read()
     
-    # Each course starts with { <BR and ends with }, <BR>
     course_pattern = r'\{ <BR>(.*?)}, <BR>'
     course_matches = re.findall(course_pattern, content, re.DOTALL)
     
@@ -149,25 +145,18 @@ def parse_courses_for_faculty(faculty_name):
     
     for i, course_content in enumerate(course_matches):
         try:
-            # Parse the course content - it's in format "field": """ value """
             data = {}
-            
-            # Extract field-value pairs using regex
-            # Updated pattern to handle multiline text and quoted content properly
             field_pattern = r'"([^"]+)":\s*"""\s*(.*?)\s*"""'
             field_matches = re.findall(field_pattern, course_content, re.DOTALL)
             
             for field_name, field_value in field_matches:
-                # Map the prezentator field to our model field
                 if field_name in field_mapping:
                     model_field = field_mapping[field_name]
                     data[model_field] = field_value.strip() if field_value.strip() else None
             
-            # Ensure faculty field is set from the folder name if not present
             if 'faculty' not in data or not data['faculty']:
                 data['faculty'] = faculty_name
             
-            # Process numeric fields
             if 'credits' in data and data['credits']:
                 try:
                     data['credits'] = int(data['credits'])
@@ -186,7 +175,6 @@ def parse_courses_for_faculty(faculty_name):
                 except ValueError:
                     data['credits_study'] = None
             
-            # Process other numeric fields
             numeric_fields = [
                 'registered_count', 'registered_only_count', 'enrolled_count',
                 'enrolled_form_count', 'enrolled_only_count', 'successful_count',
@@ -206,21 +194,18 @@ def parse_courses_for_faculty(faculty_name):
                     except ValueError:
                         data[field] = None
             
-            # Process float fields
             if 'average_grade' in data and data['average_grade']:
                 try:
                     data['average_grade'] = float(data['average_grade'])
                 except ValueError:
                     data['average_grade'] = None
             
-            # Create course object with only the fields that exist in our model
             course_data = {}
             for key, value in data.items():
                 if hasattr(Course, key):
                     course_data[key] = value
             course_data['category'] = ''
             
-            # Ensure required fields are present
             if 'course_code' not in course_data or not course_data['course_code']:
                 print(f"Skipping course {i+1} in faculty {faculty_name}: missing course_code")
                 continue
@@ -242,13 +227,11 @@ def parse_courses_for_faculty(faculty_name):
     
     print(f"Successfully parsed {len(faculty_courses)} courses from faculty {faculty_name}")
     
-    # Check for duplicate courses in the parsed data
     course_keys = [(course.course_code, course.faculty, course.semester) for course in faculty_courses]
     unique_keys = set(course_keys)
     
     print(f"Unique course keys: {len(unique_keys)}")
     
-    # Deduplicate courses - keep only the first occurrence of each unique course
     print("Deduplicating courses...")
     seen_keys = set()
     deduplicated_courses = []
@@ -283,15 +266,11 @@ def parse_courses():
         all_courses.extend(faculty_courses)
     
     print(f"Total courses parsed from all faculties: {len(all_courses)}")
-    
-    # Check for duplicate courses in the parsed data
-    # New unique key: (course_code, faculty, semester) to allow same course in different semesters
     course_keys = [(course.course_code, course.faculty, course.semester) for course in all_courses]
     unique_keys = set(course_keys)
     
     print(f"Unique course keys: {len(unique_keys)}")
     
-    # Deduplicate courses - keep only the first occurrence of each unique course
     print("Deduplicating courses...")
     seen_keys = set()
     deduplicated_courses = []
