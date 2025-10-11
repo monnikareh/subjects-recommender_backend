@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 from app.logger_definition import logger
 from app.subjects_update.db.database import SessionLocal, get_courses_from_database
 from app.subjects_update.db.models import Course
-from app.subjects_update.update_subjects import update_subjects
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
@@ -229,9 +228,9 @@ async def lifespan(app: FastAPI):
     if not scheduler.running:
         # scheduler.start()
         logger.info("Scheduler started successfully")
-    
+
     yield
-    
+
     # Shutdown
     if scheduler.running:
         scheduler.shutdown()
@@ -248,14 +247,6 @@ app = FastAPI(
 # Initialize scheduler
 scheduler = BackgroundScheduler()
 
-def update_subjects_job():
-    """Scheduled job to update subjects data"""
-    try:
-        logger.info("Starting scheduled update-subjects job")
-        update_subjects()
-        logger.info("Scheduled update-subjects job completed successfully")
-    except Exception as e:
-        logger.error(f"Scheduled update-subjects job failed: {e}")
 
 def cleanup_outputs_job():
     """Scheduled job to clean old files from outputs folder"""
@@ -318,14 +309,6 @@ def refresh_embeddings_cache_job():
     except Exception as e:
         logger.error(f"Scheduled embeddings cache refresh job failed: {e}")
 
-# Schedule the update-subjects job to run daily at 4 AM
-scheduler.add_job(
-    func=update_subjects_job,
-    trigger=CronTrigger(hour=4, minute=0),
-    id="update_subjects_daily",
-    name="Update subjects data daily at 4 AM",
-    replace_existing=True
-)
 
 # Schedule the cleanup job to run weekly on Sunday at 2 AM
 scheduler.add_job(
@@ -381,15 +364,6 @@ async def get_scheduler_status():
         "jobs": jobs
     }
 
-@app.post("/scheduler/trigger-update")
-async def trigger_update_manually():
-    """Manually trigger the update-subjects job"""
-    try:
-        # Run the job immediately
-        update_subjects_job()
-        return {"message": "Update job triggered successfully", "status": "running"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to trigger update job: {str(e)}")
 
 @app.post("/scheduler/trigger-cleanup")
 async def trigger_cleanup_manually():
@@ -644,7 +618,6 @@ async def root():
             "tshape_analyze": "/tshape/analyze",
             "simple_recommendations": "/recommendations/simple",
             "scheduler_status": "/scheduler/status",
-            "trigger_update": "/scheduler/trigger-update",
             "trigger_cleanup": "/scheduler/trigger-cleanup",
             "trigger_cache_refresh": "/scheduler/trigger-cache-refresh"
         }
