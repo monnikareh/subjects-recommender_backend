@@ -26,7 +26,7 @@ import sys
 # Project root: subjects-recommender_backend
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
-    sys.path.insert(0, project_root)  # insert at 0 to prioritize local packages
+    sys.path.insert(0, project_root)
 
 from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, \
     initialize_cache_with_all_courses

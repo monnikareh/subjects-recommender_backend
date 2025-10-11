@@ -75,18 +75,14 @@ def update_categories_in_db(
         db.close()
 
 def main() -> dict[str, int]:
-    """
-    Update categories for all faculties except 'FI' using the JSON mapping at mapping_path.
-    Commits changes; no other options.
-    Returns a dict {faculty: updated_count}.
-    """
-    faculties = [f for f in get_all_faculties() if f and f.upper() != "FI"]
+    # faculties = [f for f in get_all_faculties() if f and f.upper() != "FI"]
+    faculties = ["FI"]
     logger.info(f"Updating categories for {len(faculties)} faculties (excluding FI): {', '.join(faculties)}")
 
     results: dict[str, int] = {}
     for fac in faculties:
         count = update_categories_in_db(
-            mapping_path="category_name_mapping_20251006-110728.json",
+            mapping_path="outputs/category_name_mapping_FI_20251011-180523.json",
             faculty=fac
         )
         results[fac] = count
