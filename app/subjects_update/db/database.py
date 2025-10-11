@@ -23,15 +23,22 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 # Create tables
 def create_tables():
-    """Create all tables in the database"""
+    """Create all tables in the database only if they don't exist"""
     try:
-        # Drop existing tables first to handle schema changes
-        Base.metadata.drop_all(bind=engine)
-        logger.info("Dropped existing tables")
+        # Check if tables already exist
+        inspector = inspect(engine)
+        existing_tables = inspector.get_table_names()
         
-        # Create new tables with updated schema
-        Base.metadata.create_all(bind=engine)
-        logger.info("Database tables created successfully")
+        # Only create tables if they don't exist
+        if not existing_tables:
+            Base.metadata.create_all(bind=engine)
+            logger.info("Database tables created successfully")
+        else:
+            logger.info(f"Tables already exist: {existing_tables}")
+            # Still ensure all tables are created (in case of new tables added)
+            Base.metadata.create_all(bind=engine)
+            logger.info("Ensured all tables exist")
+        
         return True
     except SQLAlchemyError as e:
         logger.error(f"Error creating database tables: {e}")
@@ -39,21 +46,36 @@ def create_tables():
 
 
 def save_courses_to_database(courses):
-    """Save parsed courses to the database by clearing existing data first"""
+    """Save parsed courses to the database by updating existing courses or adding new ones"""
     db = SessionLocal()
+    updated_count = 0
+    added_count = 0
+    
     try:
-        # Clear all existing courses first
-        print("Clearing existing courses from database...")
-        db.query(Course).delete()
-        db.commit()
+        print(f"Processing {len(courses)} courses...")
         
-        # Now insert all new courses
-        print(f"Inserting {len(courses)} new courses...")
         for course in courses:
-            db.add(course)
+            # Check if course already exists (using course_code as unique identifier)
+            existing_course = db.query(Course).filter(Course.course_code == course.course_code).first()
+            
+            if existing_course:
+                # Update existing course
+                for attr in ['course_name', 'credits', 'faculty', 'semester', 'category', 
+                           'is_offered', 'study_type', 'fields_of_study', 'prerequisites', 
+                           'description', 'content', 'objectives', 'requirements']:
+                    if hasattr(course, attr) and hasattr(existing_course, attr):
+                        setattr(existing_course, attr, getattr(course, attr))
+                updated_count += 1
+                print(f"Updated course: {course.course_code}")
+            else:
+                # Add new course
+                db.add(course)
+                added_count += 1
+                print(f"Added new course: {course.course_code}")
 
         db.commit()
-        print(f"Successfully saved {len(courses)} courses to database")
+        print(f"Successfully processed {len(courses)} courses: {updated_count} updated, {added_count} added")
+        
     except Exception as e:
         print(f"Error saving courses to database: {e}")
         db.rollback()
@@ -63,8 +85,8 @@ def save_courses_to_database(courses):
 
 def get_courses_from_database(
                               faculty: Optional[str] = None,
-                              semester: Optional[str] = None,
-                              limit: Optional[int] = None) -> list[Any] | list[type[Course]]:
+                              semesters: Optional[list[str]] = None,
+                              limit: Optional[int] = None, is_offered: Optional[bool] = None) -> list[Any] | list[type[Course]]:
     """
     Retrieve courses from the database with optional filtering.
 
@@ -79,13 +101,15 @@ def get_courses_from_database(
     try:
         query = db.query(Course)
 
+        if is_offered:
+            query = query.filter(Course.is_offered == 'Ano')
         # Filter by faculty if specified
         if faculty:
             query = query.filter(Course.faculty == faculty)
 
         # Filter by semester if specified
-        if semester:
-            query = query.filter(Course.semester == semester)
+        if semesters:
+            query = query.filter(Course.semester.in_(semesters))
 
         # Limit results if specified
         if limit:
