@@ -1,4 +1,3 @@
-# Manual labels for FI courses extracted from XML
 manual_labels = {
     "CORE012": "Information & Society",
     "CORE024": "Information & Society",
@@ -12,7 +11,6 @@ manual_labels = {
     "DTEDI": "Research & Academic",
     "DUCIT": "Informatics in Education",
     "DUVOD": "Research & Academic",
-    "DZAST": "Other",
     "PA179": "Project Management",
     "PA116": "Project Management",
     "PA194": "Project Management",
@@ -67,8 +65,6 @@ manual_labels = {
     "IV110": "Data Science & Big Data",
     "IV111": "Mathematics & Statistics",
     "IV114": "Bioinformatics",
-    # "IV119": "Other",
-    # "IV120": "Algorithms & Theory & Logic",
     "IV124": "Networks & Security",
     "IV126": "Machine Learning & AI",
     "IV128": "Information & Society",
@@ -76,11 +72,6 @@ manual_labels = {
     "MA009": "Mathematics & Statistics",
     "MA012": "Mathematics & Statistics",
     "MB151": "Mathematics & Statistics",
-    "Naskoc00": "Other",
-    "Naskoc01": "Other",
-    "Naskoc02": "Other",
-    "Naskoc03": "Other",
-    "Naskoc04": "Other",
     "PA008": "Algorithms & Theory & Logic",
     "PA013": "Software Engineering",
     "PA017": "Project Management",
@@ -114,7 +105,4 @@ manual_labels = {
     "UA442": "Informatics in Education",
     "UA542": "Informatics in Education",
     "UB001": "Informatics in Education",
-    "VV027": "Other",
-    "VV028": "Other",
-    "VV031": "Other",
 }

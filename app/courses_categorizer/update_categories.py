@@ -2,15 +2,13 @@ import os
 import sys
 import json
 from typing import Optional
-import csv
 
-# Ensure project root is on sys.path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from app.logger_definition import logger
-from app.subjects_update.db.database import SessionLocal, get_all_faculties
+from app.subjects_update.db.database import SessionLocal
 from app.subjects_update.db.models import Course
 
 
@@ -20,10 +18,8 @@ def update_categories_in_db(
 ) -> int:
     """
     Update Course.category according to a JSON mapping {old: new}.
-
     Returns the number of updated rows.
     """
-    # Resolve mapping relative to this script's directory if not absolute
     if not os.path.isabs(mapping_path):
         mapping_path = os.path.join(os.path.dirname(__file__), mapping_path)
     if not os.path.isfile(mapping_path):
@@ -43,10 +39,6 @@ def update_categories_in_db(
             query = query.filter(Course.faculty == faculty)
 
         candidates = query.filter(Course.category.in_(list(normalized_mapping.keys()))).all()
-        logger.info(
-            f"Found {len(candidates)} courses to consider for category update"
-            + (f" (faculty={faculty})" if faculty else "")
-        )
 
         for course in candidates:
             original = course.category or ""
@@ -65,7 +57,6 @@ def update_categories_in_db(
                 course.category = new_value
                 updated += 1
         db.commit()
-        logger.info(f"Committed {updated} category updates to database")
         return updated
     except Exception as e:
         db.rollback()
@@ -76,21 +67,18 @@ def update_categories_in_db(
 
 def main() -> dict[str, int]:
     # faculties = [f for f in get_all_faculties() if f and f.upper() != "FI"]
-    faculties = ["FI"]
+    # faculties = ["FI"]
     # faculties = get_all_faculties()
-    logger.info(f"Updating categories for {len(faculties)} faculties {', '.join(faculties)}")
-
+    faculties = []
     results: dict[str, int] = {}
     for fac in faculties:
         count = update_categories_in_db(
             mapping_path="outputs/category_name_mapping_FI_20251011-223420.json",
             faculty=fac
         )
+        logger.info(f"Updated {count} categories for faculty {fac}")
         results[fac] = count
-    total = sum(results.values())
-    logger.info(f"Updated {total} rows across faculties (excluding FI)")
     return results
-
 
 if __name__ == "__main__":
     main()

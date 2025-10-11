@@ -24,12 +24,10 @@ def _extract_json_object(text: str) -> Optional[str]:
     Try to extract a top-level JSON object from arbitrary text by matching braces.
     Returns the JSON string if found; otherwise None.
     """
-    # Quick path: already looks like a JSON object
     stripped = text.strip()
     if stripped.startswith("{") and stripped.endswith("}"):
         return stripped
 
-    # Try to find the first balanced {...}
     start_indices = [m.start() for m in re.finditer(r"\{", text)]
     for start in start_indices:
         depth = 0
@@ -51,11 +49,11 @@ def _chunk_list(items: List[str], chunk_size: int) -> List[List[str]]:
 
 
 def generate_meaningful_category_names(
-    raw_categories: List[str],
+    old_categories: List[str],
     context_note: Optional[str] = None,
     batch_size: int = 100,
 ) -> Dict[str, str]:
-    if not raw_categories:
+    if not old_categories:
         logger.warning("No categories provided to rename.")
         return {}
 
@@ -71,7 +69,7 @@ def generate_meaningful_category_names(
     model = get_recommended_model()
     full_mapping: Dict[str, str] = {}
 
-    for batch in _chunk_list(raw_categories, batch_size):
+    for batch in _chunk_list(old_categories, batch_size):
         categories_text = "\n".join(f"- {c}" for c in batch)
         prompt = f"""You are helping to improve names of topic clusters (from BERTopic) used to categorize university courses.
 
@@ -122,12 +120,11 @@ Constraints:
     return full_mapping
 
 
-def load_all_categories(faculty: Optional[str] = None) -> List[str]:
+def load_bertopic_categories(faculty: Optional[str] = None) -> List[str]:
     """
-    Load all categories and keep only those that start with a number.
+    Load all categories and keep only those that start with a number - those are generated from bert topic.
     """
     categories = get_available_categories(faculty=faculty)
-    # Keep only those starting with a digit (e.g. "1. Something", "02 - Topic")
     numeric_categories = [c for c in categories if c and c[0].isdigit()]
     numeric_categories = sorted(set(numeric_categories))
     logger.info(
@@ -155,28 +152,16 @@ def run_for_faculties(
     out_dir: Optional[str] = None,
     batch_size: int = 100,
 ) -> None:
-    """
-    Direct-call version of main().
-    Example:
-        run_for_faculties(["FI", "FF"], context="Faculty-specific terminology", out_dir="outputs/")
-    """
     if not os.getenv("E_INFRA_API_TOKEN"):
         raise RuntimeError("E_INFRA_API_TOKEN environment variable is not set. Cannot contact LLM service.")
 
     faculties = faculties or [None]  # if empty, run once for all
     for faculty in faculties:
-        logger.info(f"=== Processing faculty: {faculty or 'ALL'} ===")
-        raw_categories = load_all_categories(faculty=faculty)
-        if not raw_categories:
-            logger.warning(f"No numeric-starting categories found for faculty={faculty}. Skipping.")
-            continue
+        old_categories = load_bertopic_categories(faculty=faculty)
 
         mapping = generate_meaningful_category_names(
-            raw_categories, context_note=context, batch_size=batch_size
+            old_categories, context_note=context, batch_size=batch_size
         )
-
-        preview = dict(list(mapping.items())[:10])
-        logger.info(f"Preview of mapping (first 10) for faculty={faculty}: {json.dumps(preview, ensure_ascii=False)}")
 
         if out_dir:
             os.makedirs(out_dir, exist_ok=True)
@@ -188,8 +173,6 @@ def run_for_faculties(
 
         save_mapping(mapping, out_path=out_path)
 
-
-# Example usage if you run this directly (no CLI):
 if __name__ == "__main__":
     run_for_faculties(
         faculties=["FI"],  # [] for all faculties
