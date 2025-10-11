@@ -77,12 +77,13 @@ def update_categories_in_db(
 def main() -> dict[str, int]:
     # faculties = [f for f in get_all_faculties() if f and f.upper() != "FI"]
     faculties = ["FI"]
-    logger.info(f"Updating categories for {len(faculties)} faculties (excluding FI): {', '.join(faculties)}")
+    # faculties = get_all_faculties()
+    logger.info(f"Updating categories for {len(faculties)} faculties {', '.join(faculties)}")
 
     results: dict[str, int] = {}
     for fac in faculties:
         count = update_categories_in_db(
-            mapping_path="outputs/category_name_mapping_FI_20251011-180523.json",
+            mapping_path="outputs/category_name_mapping_FI_20251011-223420.json",
             faculty=fac
         )
         results[fac] = count
