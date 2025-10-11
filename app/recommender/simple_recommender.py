@@ -170,11 +170,8 @@ Please analyze the user's goal and:
 1. Select the most appropriate category from the list above
 2. Generate a refined, specific description that would be good for semantic matching with course content
 
-Respond in JSON format:
-{{
-    "category": "exact_category_name_from_list",
-    "semantic_filter": "refined_description_for_semantic_matching"
-}}
+Respond ONLY with valid JSON in this exact format:
+{{"category": "exact_category_name_from_list", "semantic_filter": "refined_description_for_semantic_matching"}}
 
 Examples:
 - Input: "Programming in C# language" 
@@ -183,10 +180,10 @@ Examples:
 - Input: "I want to learn about machine learning algorithms"
   Output: {{"category": "Machine Learning & AI", "semantic_filter": "machine learning algorithms, supervised learning, unsupervised learning, neural networks"}}
 
-- Input: "Web development and frontend design"
-  Output: {{"category": "Human-Computer Interaction & Graphic Design", "semantic_filter": "web development, frontend design, user interface, responsive design"}}
-
-Make sure the category exactly matches one from the list above."""
+IMPORTANT: 
+- Respond with ONLY the JSON object, no additional text
+- The category must exactly match one from the list above
+- Do not include any explanations or additional text outside the JSON"""
 
         # Get the LLM client and make the request
         client = get_openai_client()
@@ -206,7 +203,6 @@ Make sure the category exactly matches one from the list above."""
         content = response.choices[0].message.content.strip()
         logger.info(f"LLM response for '{sentence_description}': {content}")
         
-        # Try to parse JSON response
         import json
         try:
             result = json.loads(content)
@@ -254,11 +250,16 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
     """
     if available_categories is None:
         available_categories = get_available_categories()
-    
+
+    available_categories = [
+        c for c in available_categories
+        if c.strip().lower() not in {"other"}
+    ]
+
     mapped_categories = []
     semantic_filters = {}
     index_mapping = {}
-    
+
     for index, sentence in category_sentences_dict.items():
         result = map_sentence_to_category(sentence, available_categories)
         
@@ -405,7 +406,7 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
     depth_weights = list(range(len(depth_cats), 0, -1))  # e.g. [3,2,1]
     total_depth_w = sum(depth_weights)
     depth_alloc = {
-        cat: int(depth_budget * (w / total_depth_w))
+        cat: max(1, int(depth_budget * (w / total_depth_w)))
         for cat, w in zip(depth_cats, depth_weights)
     }
 
@@ -414,12 +415,25 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
     breadth_weights = list(range(len(breadth_cats), 0, -1))  # [n, n-1, ..., 1]
     total_breadth_w = sum(breadth_weights)
     breadth_alloc = {
-        cat: int(round(breadth_budget * (w / total_breadth_w)))
+        cat: max(1, int(round(breadth_budget * (w / total_breadth_w))))
         for cat, w in zip(breadth_cats, breadth_weights)
     }
 
     return {**depth_alloc, **breadth_alloc}
 
+def remove_duplicit_cats(depth_categories, breadth_categories):
+    depth_set = set(depth_categories)
+    breadth_set = set(breadth_categories)
+
+    overlap = depth_set & breadth_set
+    if overlap:
+        print(f"[INFO] Removing overlapping categories from breadth: {sorted(overlap)}")
+        breadth_set -= overlap
+
+    depth_categories = list(depth_set)
+    breadth_categories = list(breadth_set)
+
+    return depth_categories, breadth_categories
 
 def build_prereq_graph(courses):
     """Build graph: course_code -> list of prereq codes."""
@@ -482,9 +496,23 @@ def knapsack_recommendation(
     slack = {cat: pulp.LpVariable(f"slack_{cat}", lowBound=0) for cat in desired_targets}
 
     for cat, target in desired_targets.items():
+        # Upper bound constraint
         prob += (
             pulp.lpSum((c.credits or 0) * x[c.id] for c in courses if c.category == cat)
-            + slack[cat] >= target
+            <= target + 3
+        )
+        
+        # Minimum course constraint - ensure at least one course per category
+        category_courses = [c for c in courses if c.category == cat]
+        if category_courses:
+            prob += pulp.lpSum(x[c.id] for c in category_courses) >= 1
+        
+        # Minimum credit constraint - ensure meaningful coverage
+        # Use a minimum of 1 credit or 20% of target, whichever is higher
+        min_credits = max(1, int(target * 0.2))
+        prob += (
+            pulp.lpSum((c.credits or 0) * x[c.id] for c in courses if c.category == cat)
+            >= min_credits - slack[cat]
         )
 
     # --- Step 3: total credit budget with optional overage ---
@@ -641,6 +669,8 @@ if __name__ == "__main__":
             depth.insert(index, category_name)
 
         semantic_filters.update(breadth_result['semantic_filters'])
+
+    depth, breadth = remove_duplicit_cats(depth, breadth)
 
     # Compute targets using the final categories
     targets = compute_targets(depth, breadth, max_credits=50, depth_ratio=0.7)

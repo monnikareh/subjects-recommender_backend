@@ -22,7 +22,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
 from app.recommender.simple_recommender import (
     compute_targets,
-    knapsack_recommendation, get_available_categories, process_sentence_categories
+    knapsack_recommendation, get_available_categories, process_sentence_categories, remove_duplicit_cats
 )
 from app.recommender.embedder import initialize_cache_with_all_courses
 
@@ -579,10 +579,12 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
 
             request.category_target_texts.update(breadth_result['semantic_filters'])
 
+        depth, breadth = remove_duplicit_cats(request.depth_categories, request.breadth_categories)
+
         # Compute target credits for each category
         targets = compute_targets(
-            depth_categories=request.depth_categories,
-            breadth_categories=request.breadth_categories,
+            depth_categories=depth,
+            breadth_categories=breadth,
             max_credits=request.max_credits
         )
         # Convert completed courses to set
@@ -613,8 +615,8 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             targets=targets,
             total_credits=request.max_credits,
             total_recommended_credits=total_recommended_credits,
-            depth_categories=request.depth_categories,
-            breadth_categories=request.breadth_categories,
+            depth_categories=depth,
+            breadth_categories=breadth,
             max_credits=request.max_credits
         )
 
