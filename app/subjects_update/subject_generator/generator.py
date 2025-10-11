@@ -34,11 +34,12 @@ headers = {
 }
 
 def generate_subjects_info_all_faculties():
-    try:
-        for faculty in faculties:
-            generate_subjects_info_faculty(faculty)
-    finally:
-        session.close()
+    for faculty in faculties:
+        if not generate_subjects_info_faculty(faculty):
+            return False
+    session.close()
+    return True
+
 
 def generate_subjects_info_faculty(faculty):
     base_dir = os.path.dirname(__file__)
@@ -46,7 +47,7 @@ def generate_subjects_info_faculty(faculty):
 
     if not os.path.isfile(input_file):
         logger.warning(f"Input file for {faculty} not found: {input_file}")
-        return
+        return False
 
     url = 'https://is.muni.cz/auth/prezentator/'
 
@@ -72,7 +73,7 @@ def generate_subjects_info_faculty(faculty):
         
         if response.status_code != 200:
             logger.error(f"Request failed for faculty {faculty}. Status code: {response.status_code}")
-            return
+            return False
 
         logger.info(f"Form submitted successfully for faculty {faculty}. Status code: {response.status_code}")
         logger.info(f"Response content type: {response.headers.get('content-type', 'unknown')}")
@@ -82,8 +83,7 @@ def generate_subjects_info_faculty(faculty):
         if response.text.strip().startswith('<!DOCTYPE html>'):
             logger.error(f"Received HTML response instead of XML for faculty {faculty}. This indicates form submission failed.")
             logger.error(f"Response preview: {response.text[:500]}...")
-            return
-
+            return False
         # Save the response content to a file
         dest_folder = os.path.join(base_dir, "prezentator_outputs", faculty)
         os.makedirs(dest_folder, exist_ok=True)
@@ -99,4 +99,5 @@ def generate_subjects_info_faculty(faculty):
 
     except Exception as e:
         logger.error(f"Error processing faculty {faculty}: {e}")
-        return
+        return False
+    return True
