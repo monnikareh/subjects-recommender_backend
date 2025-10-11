@@ -473,17 +473,14 @@ def analyze_syllabus_database(syllabus_path,
     print(f"  breadth_categories: {breadth_categories}")
     print(f"  category_percentages: {category_percentages}")
     
-    # Display subjects table if requested
     if show_table:
         display_subjects_table(subjects_df)
     
-    # Handle plots
     if save_plots or interactive_plots:
         try:
             if interactive_plots:
-                # Show plots interactively
                 plot_all_graphs(depth, breadth, depth_categories, breadth_categories, subjects_df, category_percentages)
-                plt.show()  # This will display the plots
+                plt.show()
                 print("Plots displayed interactively. Close the plot windows to continue.")
             else:
                 # Save plots to files

@@ -14,12 +14,12 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.logger_definition import logger
-from app.subjects_update.db.database import SessionLocal, get_courses_from_database
-from app.subjects_update.db.models import Course
+from app.db.database import SessionLocal, get_courses_from_database
+from app.db.models import Course
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
-from app.recommender.simple_recommender import (
+from app.recommender.recommender import (
     compute_targets,
     knapsack_recommendation, get_available_categories, process_sentence_categories, remove_duplicit_cats
 )
@@ -224,14 +224,11 @@ class RoleTemplates(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Lifespan context manager for startup and shutdown events"""
-    # Startup
     if not scheduler.running:
-        # scheduler.start()
         logger.info("Scheduler started successfully")
 
     yield
 
-    # Shutdown
     if scheduler.running:
         scheduler.shutdown()
         logger.info("Scheduler shut down successfully")
@@ -394,9 +391,8 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
     the T-shape profile by categorizing subjects using the database categories.
     """
     try:
-        # Import T-shape functions dynamically
-        import tshape_database
-        
+        import tshape_generator
+
         # Load courses from database
         logger.info("Loading courses from database for T-shape analysis")
         
@@ -423,24 +419,21 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
             raise HTTPException(status_code=400, detail="No subjects provided for analysis")
         
         logger.info(f"Starting database-based categorization for {len(subjects_df)} subjects")
-        subjects_df = tshape_database.categorize_subjects_from_database(subjects_df, database_courses)
+        subjects_df = tshape_generator.categorize_subjects_from_database(subjects_df, database_courses)
         
-        depth, breadth, depth_categories, breadth_categories, category_percentages, threshold_used = tshape_database.compute_tshape(
+        depth, breadth, depth_categories, breadth_categories, category_percentages, threshold_used = tshape_generator.compute_tshape(
             subjects_df, 
-            min_percentage=request.min_percentage  # None will trigger dynamic calculation
+            min_percentage=request.min_percentage
         )
         
-        # Convert category_percentages to regular dict for JSON serialization
         if hasattr(category_percentages, 'to_dict'):
             category_percentages_dict = category_percentages.to_dict()
         else:
             category_percentages_dict = dict(category_percentages)
         
-        # Calculate detailed category information for hierarchical T-shape
         category_credits = subjects_df.groupby('Category')['Credits'].sum()
         total_credits = subjects_df['Credits'].sum()
         
-        # Create detailed category info sorted by percentage (descending)
         all_categories = []
         for category in category_credits.index:
             credits = int(category_credits[category])
@@ -454,10 +447,8 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
                 is_depth=is_depth
             ))
         
-        # Sort categories by percentage (descending) for hierarchical visualization
         all_categories.sort(key=lambda x: x.percentage, reverse=True)
         
-        # Calculate statistics
         matched_subjects = subjects_df['Matched_Course_Code'].notna().sum()
         unmatched_subjects = subjects_df['Matched_Course_Code'].isna().sum()
         total_subjects = len(subjects_df)
@@ -531,7 +522,7 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             else:
                 depth_sentences = request.depth_sentences
 
-            depth_result = process_sentence_categories(depth_sentences, available_categories)
+            depth_result = process_sentence_categories(depth_sentences, available_categories, request.faculty)
 
             for index, category_name in depth_result['index_mapping'].items():
                 request.depth_categories.insert(index, category_name)
@@ -546,7 +537,7 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             else:
                 breadth_sentences = request.breadth_sentences
 
-            breadth_result = process_sentence_categories(breadth_sentences, available_categories)
+            breadth_result = process_sentence_categories(breadth_sentences, available_categories, request.faculty)
 
             for index, category_name in breadth_result['index_mapping'].items():
                 request.breadth_categories.insert(index, category_name)
@@ -609,9 +600,6 @@ async def root():
             "search": "/search",
             "advanced_search": "/courses/advanced-search",
             "faculties": "/faculties",
-            "semesters": "/semesters",
-            "teachers": "/teachers",
-            "guarantors": "/guarantors",
             "categories": "/categories",
             "roles": "/roles",
             "course_by_code": "/courses/{course_code}",
@@ -763,58 +751,6 @@ async def get_faculties(db: Session = Depends(get_db)):
     """Get list of all faculties"""
     faculties = db.query(Course.faculty).distinct().filter(Course.faculty.isnot(None)).all()
     return [faculty[0] for faculty in faculties if faculty[0]]
-
-@app.get("/semesters")
-async def get_semesters(db: Session = Depends(get_db)):
-    """Get list of all semesters"""
-    semesters = db.query(Course.semester).distinct().filter(Course.semester.isnot(None)).all()
-    return [semester[0] for semester in semesters if semester[0]]
-
-@app.get("/stats")
-async def get_stats(db: Session = Depends(get_db)):
-    """Get basic statistics about the courses"""
-    total_courses = db.query(Course).count()
-    total_faculties = db.query(Course.faculty).distinct().filter(Course.faculty.isnot(None)).count()
-    total_semesters = db.query(Course.semester).distinct().filter(Course.semester.isnot(None)).count()
-    
-    # Average credits
-    avg_credits = db.query(Course.credits).filter(Course.credits.isnot(None)).all()
-    avg_credits = sum(credits[0] for credits in avg_credits if credits[0]) / len(avg_credits) if avg_credits else 0
-    
-    # New statistics from enhanced data
-    total_teachers = db.query(Course.teachers).distinct().filter(Course.teachers.isnot(None)).count()
-    total_guarantors = db.query(Course.guarantor).distinct().filter(Course.guarantor.isnot(None)).count()
-    
-    # Enrollment statistics
-    total_enrolled = db.query(Course.enrolled_count).filter(Course.enrolled_count.isnot(None)).all()
-    total_enrolled = sum(count[0] for count in total_enrolled if count[0]) if total_enrolled else 0
-    
-    total_successful = db.query(Course.successful_count).filter(Course.successful_count.isnot(None)).all()
-    total_successful = sum(count[0] for count in total_successful if count[0]) if total_successful else 0
-    
-    return {
-        "total_courses": total_courses,
-        "total_faculties": total_faculties,
-        "total_semesters": total_semesters,
-        "average_credits": round(avg_credits, 2),
-        "total_teachers": total_teachers,
-        "total_guarantors": total_guarantors,
-        "total_enrolled": total_enrolled,
-        "total_successful": total_successful
-    }
-
-@app.get("/teachers")
-async def get_teachers(db: Session = Depends(get_db)):
-    """Get list of all teachers"""
-    teachers = db.query(Course.teachers).distinct().filter(Course.teachers.isnot(None)).all()
-    return [teacher[0] for teacher in teachers if teacher[0]]
-
-@app.get("/guarantors")
-async def get_guarantors(db: Session = Depends(get_db)):
-    """Get list of all course guarantors"""
-    guarantors = db.query(Course.guarantor).distinct().filter(Course.guarantor.isnot(None)).all()
-    return [guarantor[0] for guarantor in guarantors if guarantor[0]]
-
 
 @app.get("/categories")
 async def get_categories(

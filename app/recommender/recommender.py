@@ -7,7 +7,7 @@ if project_root not in sys.path:
 
 from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, \
     initialize_cache_with_all_courses
-from app.subjects_update.db.database import get_courses_from_database
+from app.db.database import get_courses_from_database
 from collections import defaultdict
 import requests
 from openai import OpenAI
