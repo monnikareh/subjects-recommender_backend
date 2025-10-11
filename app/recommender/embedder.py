@@ -1,6 +1,3 @@
-# -------------------------
-# Embedding and Vector Database functionality
-# -------------------------
 from typing import List, Any, Optional, Tuple
 
 import faiss
@@ -63,9 +60,6 @@ class CourseEmbeddingManager:
             course_text = self.create_course_text(course)
             self.course_texts.append(course_text)
             self.course_ids.append(course.id)
-
-        # Generate embeddings
-        logger.info("Generating embeddings...")
         self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
 
         # Quality validation
@@ -73,39 +67,32 @@ class CourseEmbeddingManager:
             logger.warning("Embedding quality validation failed, regenerating...")
             self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
 
-        # Build FAISS index
         dimension = self.embeddings.shape[1]
         self.index = faiss.IndexFlatIP(dimension)  # Inner product for cosine similarity
 
-        # Normalize embeddings for cosine similarity
         faiss.normalize_L2(self.embeddings)
         self.index.add(self.embeddings)
 
         logger.info(f"Built FAISS index with {self.index.ntotal} vectors of dimension {dimension}")
         
-        # Update cache timestamp
         import time
         self.cache_timestamp = time.time()
         
-        # Save index and metadata
         self.save_index()
 
     def _validate_embeddings_quality(self) -> bool:
         """Validate the quality of generated embeddings."""
         try:
-            # Check for NaN or infinite values
             if np.any(np.isnan(self.embeddings)) or np.any(np.isinf(self.embeddings)):
                 logger.error("Embeddings contain NaN or infinite values")
                 return False
-            
-            # Check embedding norms (should be reasonable)
+
             norms = np.linalg.norm(self.embeddings, axis=1)
             if np.any(norms < 0.1) or np.any(norms > 10.0):
                 logger.warning(f"Some embeddings have unusual norms: min={np.min(norms):.3f}, max={np.max(norms):.3f}")
                 return False
             
-            # Check embedding dimensions
-            if self.embeddings.shape[1] != 384:  # Expected dimension for the model
+            if self.embeddings.shape[1] != 384:
                 logger.error(f"Unexpected embedding dimension: {self.embeddings.shape[1]}")
                 return False
             
@@ -127,17 +114,14 @@ class CourseEmbeddingManager:
 
     def should_rebuild_cache(self, courses: List[Any], max_age_hours: int = 24) -> bool:
         """Determine if cache should be rebuilt."""
-        # Check if cache is too old
         if not self.is_cache_fresh(max_age_hours):
             logger.info(f"Cache is older than {max_age_hours} hours, rebuilding...")
             return True
         
-        # Check if course count changed significantly
         if len(courses) != len(self.course_ids):
             logger.info(f"Course count changed ({len(courses)} vs {len(self.course_ids)}), rebuilding...")
             return True
         
-        # Check if any course IDs changed
         current_ids = {course.id for course in courses}
         cached_ids = set(self.course_ids)
         if current_ids != cached_ids:
@@ -151,14 +135,11 @@ class CourseEmbeddingManager:
         if self.index is None:
             raise ValueError("Index not built. Call build_embeddings_index first.")
 
-        # Generate query embedding
         query_embedding = self.embedding_model.encode([query])
         faiss.normalize_L2(query_embedding)
 
-        # Search
         scores, indices = self.index.search(query_embedding, k)
 
-        # Return course IDs and similarity scores
         results = []
         for i, (score, idx) in enumerate(zip(scores[0], indices[0])):
             if idx < len(self.course_ids):  # Valid index
@@ -183,12 +164,10 @@ class CourseEmbeddingManager:
             import os
             import pickle
             
-            # Save FAISS index
             if self.index is not None:
                 faiss.write_index(self.index, self.index_path)
                 logger.info(f"Saved FAISS index to {self.index_path}")
             
-            # Save metadata with enhanced information
             metadata = {
                 'course_ids': self.course_ids,
                 'course_texts': self.course_texts,
@@ -212,16 +191,13 @@ class CourseEmbeddingManager:
             import os
             import pickle
             
-            # Check if files exist
             if not (os.path.exists(self.index_path) and os.path.exists(self.metadata_path)):
                 logger.info("No existing index found")
                 return False
             
-            # Load FAISS index
             self.index = faiss.read_index(self.index_path)
             logger.info(f"Loaded FAISS index from {self.index_path}")
             
-            # Load metadata
             with open(self.metadata_path, 'rb') as f:
                 metadata = pickle.load(f)
             
@@ -229,7 +205,6 @@ class CourseEmbeddingManager:
             self.course_texts = metadata['course_texts']
             self.embeddings = metadata['embeddings']
             
-            # Load enhanced metadata (with fallback for old caches)
             self.cache_timestamp = metadata.get('cache_timestamp', None)
             self.cache_version = metadata.get('cache_version', '0.0')
             total_courses = metadata.get('total_courses', len(self.course_ids))
@@ -308,7 +283,6 @@ def compute_semantic_similarity(course_text: str, interest_text: str, course_id:
         course_embedding = course_embedding[0]
         logger.debug(f"Computed real-time embedding for course {course_id}")
 
-    # Generate interest embedding (always computed on-the-fly)
     interest_embedding = embedding_manager.embedding_model.encode([interest_text])
     faiss.normalize_L2(interest_embedding)
     interest_embedding = interest_embedding[0]
@@ -323,15 +297,12 @@ def compute_semantic_similarities_batch(course_texts: List[str], interest_texts:
     """Compute semantic similarities between multiple course texts and interest texts in batch."""
     embedding_manager = get_embedding_manager()
 
-    # Generate embeddings for all texts at once
     all_texts = course_texts + interest_texts
     all_embeddings = embedding_manager.embedding_model.encode(all_texts)
 
-    # Split embeddings
     course_embeddings = all_embeddings[:len(course_texts)]
     interest_embeddings = all_embeddings[len(course_texts):]
 
-    # Compute cosine similarities
     similarities = []
     for course_emb in course_embeddings:
         course_similarities = []

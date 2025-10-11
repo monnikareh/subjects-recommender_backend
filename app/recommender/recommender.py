@@ -1,29 +1,6 @@
-'''
-🔹 2. LLM-based refinement (contextual & nuanced)
-
-Once you have a shortlist (say top 10–20 courses per skill), pass them into an LLM prompt like:
-
-"Given the student skill gap is 'data visualization in Python', rank the following courses by relevance. Consider synonyms, related concepts, and whether the course provides depth or breadth. Output a score from 1–10 with justification."
-
-This lets the LLM account for:
-
-Synonyms and conceptual overlaps ('data viz' ↔ 'dashboards', 'matplotlib' ↔ 'plotting').
-
-Depth vs. breadth (LLM can tell if it's an intro vs. advanced).
-
-Pedagogical relevance (LLM can pick up cues like "project-based", "applied", "theory-heavy").
-
-🔹 3. Combination step
-
-Use the scores from embedding + LLM ranking as weights in your optimization algorithm (so credits + relevance guide the final selection).
-
-LLM can then also explain:
-"Course A is highly relevant because it covers hands-on visualization in Python, aligning with the requested depth skill."
-'''
 import os
 import sys
 
-# Project root: subjects-recommender_backend
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
@@ -39,15 +16,12 @@ from app.logger_definition import logger
 
 import numpy as np
 
-
-# Configure OpenAI client for CERIT-SC Chat AI
 def get_openai_client():
     """Get OpenAI client configured for CERIT-SC Chat AI."""
     return OpenAI(
         base_url="https://chat.ai.e-infra.cz/api",
         api_key=os.getenv("E_INFRA_API_TOKEN"),
     )
-
 
 def get_available_models():
     """
@@ -81,7 +55,6 @@ def get_recommended_model():
     """
     available_models = get_available_models()
 
-    # Preferred guaranteed models (in order of preference)
     guaranteed_models = [
         "deepseek-r1:latest",
         "gpt-oss-b120:latest",
@@ -89,13 +62,11 @@ def get_recommended_model():
         "qwen2.5-coder:32b-instruct-q8_0"
     ]
 
-    # Check for guaranteed models first
     for model in guaranteed_models:
         if model in available_models:
             logger.info(f"Using guaranteed model: {model}")
             return model
 
-    # Fall back to experimental models
     experimental_models = [
         "aya-expanse:latest",
         "mistral-small-3.2:latest",
@@ -107,12 +78,10 @@ def get_recommended_model():
             logger.info(f"Using experimental model: {model}")
             return model
 
-    # Fall back to any available model
     if available_models:
         logger.warning(f"No preferred models available, using: {available_models[0]}")
         return available_models[0]
 
-    # Ultimate fallback
     logger.error("No models available, using default")
     return "deepseek-r1:latest"
 
@@ -133,7 +102,7 @@ def get_available_categories(faculty=None):
         return []
 
 
-def map_sentence_to_category(sentence_description, available_categories=None):
+def map_sentence_to_category(sentence_description, available_categories=None, faculty=None):
     """
     Use LLM to map a sentence description to the most appropriate category
     and generate additional semantic filters.
@@ -150,13 +119,12 @@ def map_sentence_to_category(sentence_description, available_categories=None):
     """
     try:
         if available_categories is None:
-            available_categories = get_available_categories()
+            available_categories = get_available_categories(faculty)
         
         if not available_categories:
             logger.error("No categories available for mapping")
             return {'category': None, 'semantic_filter': sentence_description}
         
-        # Prepare the prompt for the LLM
         categories_text = "\n".join([f"- {cat}" for cat in available_categories])
         
         prompt = f"""You are an expert in university course categorization. Your task is to map a user's learning goal to the most appropriate course category and generate a refined description for semantic matching.
@@ -207,7 +175,6 @@ IMPORTANT:
         try:
             result = json.loads(content)
             if 'category' in result and 'semantic_filter' in result:
-                # Validate that the category exists in our list
                 if result['category'] in available_categories:
                     logger.info(f"Successfully mapped '{sentence_description}' to category '{result['category']}'")
                     return result
@@ -232,7 +199,7 @@ IMPORTANT:
             'semantic_filter': sentence_description
         }
 
-def process_sentence_categories(category_sentences_dict, available_categories=None):
+def process_sentence_categories(category_sentences_dict, available_categories=None, faculty=None):
     """
     Process a dictionary of sentence descriptions and map them to categories.
     The dictionary format allows specifying the position/index of each sentence.
@@ -240,7 +207,7 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
     Args:
         category_sentences_dict: Dict of {index: sentence} (e.g., {0: "Programming in C#", 1: "Machine learning"})
         available_categories: List of available categories (if None, will fetch from database)
-    
+        faculty: str
     Returns:
         dict: {
             'mapped_categories': ['category1', 'category2', ...],
@@ -249,7 +216,7 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
         }
     """
     if available_categories is None:
-        available_categories = get_available_categories()
+        available_categories = get_available_categories(faculty)
 
     available_categories = [
         c for c in available_categories
@@ -261,7 +228,7 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
     index_mapping = {}
 
     for index, sentence in category_sentences_dict.items():
-        result = map_sentence_to_category(sentence, available_categories)
+        result = map_sentence_to_category(sentence, available_categories, faculty)
         
         if result['category']:
             mapped_categories.append(result['category'])
@@ -269,8 +236,6 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
             index_mapping[index] = result['category']
             logger.info(f"Mapped sentence at index {index} ('{sentence}') to category '{result['category']}'")
         else:
-            # If no category was found, we'll use the sentence as a custom category
-            # This will be handled by the calling function
             logger.warning(f"No category found for sentence at index {index}: '{sentence}'")
     
     return {
@@ -287,16 +252,13 @@ def cosine_similarity(a, b):
 
 def filter_and_score_courses(
         courses, current_credits, desired_targets,
-        study_type=None, fields_of_study=None,
-        completed_courses=None, target_filters=None,
+        study_type=None, fields_of_study=None, target_filters=None,
         semantic_mode="marginal", semantic_threshold=0.7
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
     prerequisites, and marginal gain towards targets.
     """
-    if completed_courses is None:
-        completed_courses = set()
 
     filtered_courses = []
     scores = {}
@@ -469,12 +431,12 @@ def knapsack_recommendation(
     target_filters=None,
     semantic_mode="marginal",
     semantic_threshold=0.7,
-    max_overage=5,  # maximum extra credits allowed
-    faculty=None  # faculty filter
+    max_overage=5,
+    faculty=None
 ):
-
-    courses = get_courses_from_database(faculty=faculty, is_offered=True)
+    # It is just list of course codes
     completed_courses = completed_courses or set()
+    courses = [c for c in get_courses_from_database(faculty=faculty, is_offered=True) if c.course_code not in completed_courses]
 
     # Initialize embedding cache with all courses
     initialize_cache_with_all_courses(courses)
@@ -484,7 +446,6 @@ def knapsack_recommendation(
         courses, current_credits, desired_targets,
         study_type=study_type,
         fields_of_study=fields_of_study,
-        completed_courses=completed_courses,
         target_filters=target_filters,
         semantic_mode=semantic_mode,
         semantic_threshold=semantic_threshold

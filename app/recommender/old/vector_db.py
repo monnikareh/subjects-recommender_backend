@@ -3,6 +3,7 @@ from dotenv import load_dotenv
 
 import pickle
 import numpy as np
+import requests
 from typing import List, Dict, Optional, Tuple
 
 from openai import OpenAI
@@ -19,9 +20,43 @@ except ImportError:
         raise Exception("Cosine similarity functionality not available")
 
 
+# Configure OpenAI client for CERIT-SC Chat AI
+def get_openai_client():
+    """Get OpenAI client configured for CERIT-SC Chat AI."""
+    return OpenAI(
+        base_url="https://chat.ai.e-infra.cz/api",
+        api_key=os.getenv("E_INFRA_API_TOKEN"),
+    )
+
+
+def get_available_models():
+    """
+    Get available models from CERIT-SC Chat AI API.
+    Returns a list of model names.
+    """
+    try:
+        api_key = os.getenv("E_INFRA_API_TOKEN")
+        if not api_key:
+            logger.error("E_INFRA_API_TOKEN environment variable not set")
+            return []
+
+        headers = {"Authorization": f"Bearer {api_key}"}
+        response = requests.get("https://chat.ai.e-infra.cz/api/models", headers=headers)
+        response.raise_for_status()
+
+        data = response.json()
+        models = [model["id"] for model in data.get("data", [])]
+        logger.info(f"Available models: {models}")
+        return models
+
+    except Exception as e:
+        logger.error(f"Error fetching available models: {e}")
+        return []
+
+
 # Initialize OpenAI client with error handling
 try:
-    client = OpenAI(api_key=os.environ['OPENAI_API_KEY'])
+    client = get_openai_client()
 except Exception as e:
     print(f"Warning: OpenAI client initialization failed: {e}")
     print("Semantic similarity features will be disabled.")
@@ -30,7 +65,7 @@ except Exception as e:
 # Create embeddings from courses and student needs
 def get_embedding(text, model="text-embedding-3-small"):
     if client is None:
-        raise Exception("OpenAI client not initialized. Please set OPENAI_API_KEY environment variable.")
+        raise Exception("OpenAI client not initialized. Please set E_INFRA_API_TOKEN environment variable.")
     text = text.replace("\n", " ")
     return client.embeddings.create(input=[text], model=model).data[0].embedding
 
