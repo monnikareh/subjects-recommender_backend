@@ -9,12 +9,11 @@ import sys
 from pathlib import Path
 
 from app.logger_definition import logger
-from app.subjects_update.db.models import Course
+from app.db.models import Course
 
-# Add the app directory to Python path
 sys.path.insert(0, str(Path(__file__).parent / "app"))
 
-from app.subjects_update.db.database import test_connection, create_tables, SessionLocal
+from app.db.database import test_connection, create_tables, SessionLocal
 from app.api import app
 
 

@@ -1,27 +1,40 @@
+import os
 from typing import Optional, List, Any
 
 import pandas as pd
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
 from app.logger_definition import logger
-from app.subjects_update.db.config import DATABASE_URL
-from app.subjects_update.db.models import Base, Course
+from app.db.models import Base, Course
 
-# PostgreSQL-only configuration
-engine = create_engine(
-    DATABASE_URL,
-    pool_pre_ping=True,  # Verify connection before use
-    pool_recycle=300,    # Recycle connections every 5 minutes
-    echo=False,  # Set to True for SQL debugging
-    pool_size=10,  # Connection pool size
-    max_overflow=20,  # Maximum overflow connections
+load_dotenv()
+
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_PORT = os.getenv("DB_PORT", "5432")
+DB_USER = os.getenv("DB_USER", "postgres")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "postgres")
+DB_NAME = os.getenv("DB_NAME", "university_db")
+
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    f"postgresql://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
 )
 
-# Create session factory
+ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
+
+engine = create_engine(
+    DATABASE_URL,
+    pool_pre_ping=True,
+    pool_recycle=300,
+    echo=False,
+    pool_size=10,
+    max_overflow=20,
+)
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
-# Create tables
 def create_tables():
     """Create all tables in the database only if they don't exist"""
     try:
