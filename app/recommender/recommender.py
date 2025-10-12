@@ -268,7 +268,7 @@ def filter_and_score_courses(
         if c.category not in desired_targets:
             continue
 
-        if c.is_offered != "Ano":
+        if c.semester not in ['podzim 2025', 'jaro 2026']:
             continue
 
         if study_type and c.study_type:
