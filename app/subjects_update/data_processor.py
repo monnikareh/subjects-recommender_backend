@@ -8,7 +8,7 @@ from app.db.models import Course
 def latest_xml_files_by_faculty():
     """Get the latest XML file from each faculty folder"""
     base_dir = os.path.dirname(__file__)
-    folder = Path(os.path.join(base_dir, '../subject_generator/prezentator_outputs'))
+    folder = Path(os.path.join(base_dir, 'subject_generator/prezentator_outputs'))
     
     faculty_files = {}
     

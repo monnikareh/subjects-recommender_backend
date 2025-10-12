@@ -6,17 +6,17 @@ using spaCy's natural language processing capabilities.
 """
 
 import os
-import sys
 import re
+import sys
 from typing import List, Optional
+
 import spacy
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 'app'))
 
-from app.subjects_update.db.config import DATABASE_URL
-from app.subjects_update.db.models import Course
+from app.db.models import Course
+from app.db.database import SessionLocal
 from app.logger_definition import logger
 
 try:
@@ -28,9 +28,6 @@ except OSError:
     logger.error("or")
     logger.error("python -m spacy download en_core_web_sm")
     sys.exit(1)
-
-engine = create_engine(DATABASE_URL, pool_pre_ping=True)
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 def clean_text(text: str) -> str:
     """Clean and preprocess text for keyword extraction."""

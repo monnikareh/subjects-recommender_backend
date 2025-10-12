@@ -96,6 +96,33 @@ def save_courses_to_database(courses):
     finally:
         db.close()
 
+def save_not_existing_courses(courses):
+    """Save parsed courses to the database if they do not exist"""
+    db = SessionLocal()
+    added_count = 0
+
+    try:
+        print(f"Processing {len(courses)} courses...")
+
+        for course in courses:
+            existing_course = db.query(Course).filter(Course.course_code == course.course_code).first()
+
+            if not existing_course:
+                db.add(course)
+                added_count += 1
+                print(f"Added new course: {course.course_code}")
+
+        if added_count > 0:
+            db.commit()
+            print(f"Successfully processed {len(courses)} courses: {added_count} added")
+
+    except Exception as e:
+        print(f"Error saving courses to database: {e}")
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
 def get_courses_from_database(
                               faculty: Optional[str] = None,
                               semesters: Optional[list[str]] = None,
