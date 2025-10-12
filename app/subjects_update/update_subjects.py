@@ -1,6 +1,6 @@
 from app.subjects_update.data_processor import parse_courses, parse_courses_for_faculty
 from app.logger_definition import logger
-from app.db.database import create_tables, test_connection, save_courses_to_database
+from app.db.database import create_tables, test_connection, save_courses_to_database, save_not_existing_courses
 from app.subjects_update.subject_generator.generator import generate_subjects_info_faculty
 
 
@@ -21,9 +21,9 @@ def update_subjects(faculty=None):
             logger.error("DB connection failed")
             return
 
-        if not create_tables():
-            logger.error("Table creation failed")
-            return
+        #if not create_tables():
+        #    logger.error("Table creation failed")
+        #    return
 
         if faculty:
             logger.info(f"Parsing courses for faculty: {faculty}")
@@ -34,7 +34,8 @@ def update_subjects(faculty=None):
             
         if courses:
             logger.info(f"Parsed {len(courses)} courses, saving to DB...")
-            save_courses_to_database(courses)
+            # save_courses_to_database(courses)
+            save_not_existing_courses(courses)
         else:
             logger.warning("No courses parsed")
     except Exception as e:
@@ -43,4 +44,4 @@ def update_subjects(faculty=None):
         logger.info("=== Subject update job finished ===")
 
 if __name__ == "__main__":
-    update_subjects(faculty='')
+    update_subjects(faculty='fi')
