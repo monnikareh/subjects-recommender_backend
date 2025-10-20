@@ -1,7 +1,8 @@
 from sqlalchemy import (
-    Column, Integer, String, Text, Boolean, Float, UniqueConstraint
+    Column, Integer, String, Text, Boolean, Float, UniqueConstraint, DateTime
 )
 from sqlalchemy.orm import declarative_base
+from datetime import datetime
 
 Base = declarative_base()
 
@@ -127,3 +128,12 @@ class Course(Base):
     __table_args__ = (
         UniqueConstraint('course_code', 'faculty', 'semester', name='uq_course_faculty_semester'),
     )
+
+
+class Feedback(Base):
+    __tablename__ = "feedback"
+
+    id = Column(Integer, primary_key=True, index=True)
+    text = Column(Text, nullable=False)  # The feedback text content
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)  # When the feedback was created
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)  # When the feedback was last updated

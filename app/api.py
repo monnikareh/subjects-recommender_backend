@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.logger_definition import logger
 from app.db.database import SessionLocal, get_courses_from_database
-from app.db.models import Course
+from app.db.models import Course, Feedback
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
@@ -220,6 +220,18 @@ class RoleTemplates(BaseModel):
     role: str
     depth_categories: List[RoleCategory]
     breadth_categories: List[RoleCategory]
+
+class FeedbackCreate(BaseModel):
+    text: str
+
+class FeedbackResponse(BaseModel):
+    id: int
+    text: str
+    created_at: str
+    updated_at: str
+
+    class Config:
+        from_attributes = True
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -607,7 +619,9 @@ async def root():
             "simple_recommendations": "/recommendations/simple",
             "scheduler_status": "/scheduler/status",
             "trigger_cleanup": "/scheduler/trigger-cleanup",
-            "trigger_cache_refresh": "/scheduler/trigger-cache-refresh"
+            "trigger_cache_refresh": "/scheduler/trigger-cache-refresh",
+            "feedback": "/feedback",
+            "feedback_by_id": "/feedback/{feedback_id}"
         }
     }
 
@@ -857,3 +871,114 @@ async def get_role_templates():
     except Exception as e:
         logger.error(f"Failed to load role templates: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to load role templates: {str(e)}")
+
+@app.post("/feedback", response_model=FeedbackResponse)
+async def create_feedback(feedback: FeedbackCreate, db: Session = Depends(get_db)):
+    """
+    Create new feedback entry.
+    
+    This endpoint allows users to submit feedback text which will be stored in the database.
+    """
+    try:
+        # Create new feedback entry
+        db_feedback = Feedback(text=feedback.text)
+        db.add(db_feedback)
+        db.commit()
+        db.refresh(db_feedback)
+        
+        logger.info(f"Created new feedback with ID: {db_feedback.id}")
+        
+        return FeedbackResponse(
+            id=db_feedback.id,
+            text=db_feedback.text,
+            created_at=db_feedback.created_at.isoformat(),
+            updated_at=db_feedback.updated_at.isoformat()
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to create feedback: {e}")
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to create feedback: {str(e)}")
+
+@app.delete("/feedback/{feedback_id}")
+async def delete_feedback(feedback_id: int, db: Session = Depends(get_db)):
+    """
+    Delete feedback by ID.
+    
+    This endpoint allows deletion of feedback entries by their ID.
+    """
+    try:
+        # Find the feedback entry
+        db_feedback = db.query(Feedback).filter(Feedback.id == feedback_id).first()
+        
+        if not db_feedback:
+            raise HTTPException(status_code=404, detail=f"Feedback with ID {feedback_id} not found")
+        
+        # Delete the feedback
+        db.delete(db_feedback)
+        db.commit()
+        
+        logger.info(f"Deleted feedback with ID: {feedback_id}")
+        
+        return {"message": f"Feedback with ID {feedback_id} deleted successfully"}
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to delete feedback {feedback_id}: {e}")
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete feedback: {str(e)}")
+
+@app.get("/feedback", response_model=List[FeedbackResponse])
+async def get_feedback(
+    skip: int = Query(0, ge=0, description="Number of records to skip"),
+    limit: int = Query(100, ge=1, le=1000, description="Maximum number of records to return"),
+    db: Session = Depends(get_db)
+):
+    """
+    Get all feedback entries with optional pagination.
+    
+    This endpoint retrieves feedback entries from the database with pagination support.
+    """
+    try:
+        feedback_entries = db.query(Feedback).offset(skip).limit(limit).all()
+        
+        return [
+            FeedbackResponse(
+                id=feedback.id,
+                text=feedback.text,
+                created_at=feedback.created_at.isoformat(),
+                updated_at=feedback.updated_at.isoformat()
+            )
+            for feedback in feedback_entries
+        ]
+        
+    except Exception as e:
+        logger.error(f"Failed to retrieve feedback: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve feedback: {str(e)}")
+
+@app.get("/feedback/{feedback_id}", response_model=FeedbackResponse)
+async def get_feedback_by_id(feedback_id: int, db: Session = Depends(get_db)):
+    """
+    Get specific feedback by ID.
+    
+    This endpoint retrieves a specific feedback entry by its ID.
+    """
+    try:
+        feedback = db.query(Feedback).filter(Feedback.id == feedback_id).first()
+        
+        if not feedback:
+            raise HTTPException(status_code=404, detail=f"Feedback with ID {feedback_id} not found")
+        
+        return FeedbackResponse(
+            id=feedback.id,
+            text=feedback.text,
+            created_at=feedback.created_at.isoformat(),
+            updated_at=feedback.updated_at.isoformat()
+        )
+        
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Failed to retrieve feedback {feedback_id}: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to retrieve feedback: {str(e)}")

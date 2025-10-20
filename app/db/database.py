@@ -7,7 +7,7 @@ from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import SQLAlchemyError
 from app.logger_definition import logger
-from app.db.models import Base, Course
+from app.db.models import Base, Course, Feedback
 
 load_dotenv()
 
@@ -144,7 +144,7 @@ def get_courses_from_database(
         if is_offered:
             query = query.filter(Course.is_offered == 'Ano')
         # Filter by faculty if specified
-        if faculty:
+        if faculty and faculty != 'All':
             query = query.filter(Course.faculty == faculty)
 
         # Filter by semester if specified

@@ -348,7 +348,3 @@ def main():
     # Check final state
     logger.info("\n" + "="*50)
     check_database_categories()
-
-
-if __name__ == "__main__":
-    main()
