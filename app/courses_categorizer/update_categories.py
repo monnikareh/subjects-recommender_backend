@@ -1,7 +1,7 @@
 import os
 import sys
 import json
-from typing import Optional
+from typing import Optional, List
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 if project_root not in sys.path:
@@ -32,7 +32,7 @@ def update_categories_in_db(
 
     db = SessionLocal()
     updated = 0
-    backup_rows: list[tuple] = []
+    backup_rows: List[tuple] = []
     try:
         query = db.query(Course)
         if faculty:

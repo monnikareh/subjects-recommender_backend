@@ -1,5 +1,5 @@
 import os
-from typing import Optional, List, Any
+from typing import Optional, List, Any, Union
 
 import pandas as pd
 from dotenv import load_dotenv
@@ -125,8 +125,8 @@ def save_not_existing_courses(courses):
 
 def get_courses_from_database(
                               faculty: Optional[str] = None,
-                              semesters: Optional[list[str]] = None,
-                              limit: Optional[int] = None, is_offered: Optional[bool] = None) -> list[Any] | list[type[Course]]:
+                              semesters: Optional[List[str]] = None,
+                              limit: Optional[int] = None, is_offered: Optional[bool] = None) -> List[Course]:
     """
     Retrieve courses from the database with optional filtering.
 
@@ -218,7 +218,7 @@ def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
     logger.info(f"Converted {len(courses)} courses to DataFrame with {len(column_names)} columns")
     return df
 
-def update_courses_in_database(courses_data: list[dict]) -> int:
+def update_courses_in_database(courses_data: List[dict]) -> int:
     """
     Update existing courses in the database with new data.
 
@@ -244,7 +244,7 @@ def update_courses_in_database(courses_data: list[dict]) -> int:
                 logger.warning(f"Skipping course update due to missing keys: {course_dict}")
                 continue
 
-            course: Course | None = (
+            course: Optional[Course] = (
                 db.query(Course)
                 .filter(
                     Course.course_code == course_code,

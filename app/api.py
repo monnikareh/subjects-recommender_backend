@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.logger_definition import logger
-from app.db.database import SessionLocal, get_courses_from_database
+from app.db.database import SessionLocal, get_courses_from_database, create_tables
 from app.db.models import Course, Feedback
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))

@@ -231,7 +231,7 @@ class BERTopicCategorizer:
         
         return texts
     
-    def categorize_courses(self, courses: list[Course], manual_labels: Optional[Dict[str, str]] = None, update_existing_topics: bool = False) -> pd.DataFrame:
+    def categorize_courses(self, courses: List[Course], manual_labels: Optional[Dict[str, str]] = None, update_existing_topics: bool = False) -> pd.DataFrame:
         """
         Categorize courses directly from database using BERTopic.
         

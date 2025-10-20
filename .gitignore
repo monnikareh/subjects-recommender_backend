@@ -2,3 +2,7 @@
 .venv
 .idea/
 app/subjects_update/subject_generator/prezentator_outputs
+venv
+**/__pycache__/**
+
+**/*.db
