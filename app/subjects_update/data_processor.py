@@ -5,7 +5,7 @@ from pathlib import Path
 from app.db.models import Course
 
 
-def latest_xml_files_by_faculty():
+def latest_xml_files():
     """Get the latest XML file from each faculty folder"""
     base_dir = os.path.dirname(__file__)
     folder = Path(os.path.join(base_dir, 'subject_generator/prezentator_outputs'))
@@ -25,14 +25,10 @@ def latest_xml_files_by_faculty():
     return faculty_files
 
 
-def parse_courses_for_faculty(faculty_name):
+def parse_courses_for_faculty(faculty_name, faculty_files=None):
     """Parse courses for a specific faculty only."""
-    faculty_files = latest_xml_files_by_faculty()
-    
     if not faculty_files:
-        print("No faculty files found")
-        return []
-    
+         faculty_files = latest_xml_files()
     if faculty_name not in faculty_files:
         print(f"No XML file found for faculty: {faculty_name}")
         return []
@@ -250,7 +246,7 @@ def parse_courses_for_faculty(faculty_name):
 
 def parse_courses():
     """Parse courses for all faculties by calling parse_courses_for_faculty for each faculty."""
-    faculty_files = latest_xml_files_by_faculty()
+    faculty_files = latest_xml_files()
     
     if not faculty_files:
         print("No faculty files found")
@@ -262,7 +258,7 @@ def parse_courses():
     
     for faculty_name in faculty_files.keys():
         print(f"Parsing faculty {faculty_name}")
-        faculty_courses = parse_courses_for_faculty(faculty_name)
+        faculty_courses = parse_courses_for_faculty(faculty_name, faculty_files=faculty_files)
         all_courses.extend(faculty_courses)
     
     print(f"Total courses parsed from all faculties: {len(all_courses)}")

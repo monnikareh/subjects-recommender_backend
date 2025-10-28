@@ -1,6 +1,7 @@
 import atexit
 import os
 import sys
+import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.logger_definition import logger
 from app.db.database import SessionLocal, get_courses_from_database, create_tables
 from app.db.models import Course, Feedback
+from app.subjects_update.update_subjects import update_subjects
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
@@ -982,3 +984,22 @@ async def get_feedback_by_id(feedback_id: int, db: Session = Depends(get_db)):
     except Exception as e:
         logger.error(f"Failed to retrieve feedback {feedback_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to retrieve feedback: {str(e)}")
+
+@app.post("/subjects/update")
+async def subjects_update_endpoint(
+    faculty: Optional[str] = Query(None, description="Faculty code to update (optional)"),
+):
+    """
+    Trigger subjects update job.
+
+    - Query params:
+      - faculty (optional): only update this faculty
+    """
+    try:
+        thread = threading.Thread(target=update_subjects, args=(faculty,), daemon=True)
+        thread.start()
+        logger.info(f"Started background subject update job (faculty={faculty})")
+        return {"message": "Subject update started", "faculty": faculty}
+    except Exception as e:
+        logger.exception(f"Failed to start subject update: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to start subject update: {str(e)}")
