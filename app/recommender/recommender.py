@@ -1,5 +1,8 @@
+import json
 import os
 import sys
+
+from openai import OpenAI
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
@@ -9,81 +12,10 @@ from app.recommender.embedder import get_embedding_manager, compute_semantic_sim
     initialize_cache_with_all_courses
 from app.db.database import get_courses_from_database
 from collections import defaultdict
-import requests
-from openai import OpenAI
 
 from app.logger_definition import logger
 
 import numpy as np
-
-def get_openai_client():
-    """Get OpenAI client configured for CERIT-SC Chat AI."""
-    return OpenAI(
-        base_url="https://chat.ai.e-infra.cz/api",
-        api_key=os.getenv("E_INFRA_API_TOKEN"),
-    )
-
-def get_available_models():
-    """
-    Get available models from CERIT-SC Chat AI API.
-    Returns a list of model names.
-    """
-    try:
-        api_key = os.getenv("E_INFRA_API_TOKEN")
-        if not api_key:
-            logger.error("E_INFRA_API_TOKEN environment variable not set")
-            return []
-
-        headers = {"Authorization": f"Bearer {api_key}"}
-        response = requests.get("https://chat.ai.e-infra.cz/api/models", headers=headers)
-        response.raise_for_status()
-
-        data = response.json()
-        models = [model["id"] for model in data.get("data", [])]
-        logger.info(f"Available models: {models}")
-        return models
-
-    except Exception as e:
-        logger.error(f"Error fetching available models: {e}")
-        return []
-
-
-def get_recommended_model():
-    """
-    Get a recommended model from CERIT-SC Chat AI.
-    Prefers guaranteed models, falls back to experimental ones.
-    """
-    available_models = get_available_models()
-
-    guaranteed_models = [
-        "deepseek-r1:latest",
-        "gpt-oss-b120:latest",
-        "qwen3-coder:latest",
-        "qwen2.5-coder:32b-instruct-q8_0"
-    ]
-
-    for model in guaranteed_models:
-        if model in available_models:
-            logger.info(f"Using guaranteed model: {model}")
-            return model
-
-    experimental_models = [
-        "aya-expanse:latest",
-        "mistral-small-3.2:latest",
-        "phi-4:latest"
-    ]
-
-    for model in experimental_models:
-        if model in available_models:
-            logger.info(f"Using experimental model: {model}")
-            return model
-
-    if available_models:
-        logger.warning(f"No preferred models available, using: {available_models[0]}")
-        return available_models[0]
-
-    logger.error("No models available, using default")
-    return "deepseek-r1:latest"
 
 
 def get_available_categories(faculty=None):
@@ -153,12 +85,11 @@ IMPORTANT:
 - The category must exactly match one from the list above
 - Do not include any explanations or additional text outside the JSON"""
 
-        # Get the LLM client and make the request
-        client = get_openai_client()
-        model = get_recommended_model()
-        
+        client = OpenAI(
+            base_url="https://chat.ai.e-infra.cz/api",
+            api_key=os.getenv("E_INFRA_API_TOKEN"))
         response = client.chat.completions.create(
-            model=model,
+            model='deepseek-r1',
             messages=[
                 {"role": "system", "content": "You are an expert in computer science course categorization. Always respond with valid JSON."},
                 {"role": "user", "content": prompt}
@@ -171,7 +102,6 @@ IMPORTANT:
         content = response.choices[0].message.content.strip()
         logger.info(f"LLM response for '{sentence_description}': {content}")
         
-        import json
         try:
             result = json.loads(content)
             if 'category' in result and 'semantic_filter' in result:
@@ -185,10 +115,9 @@ IMPORTANT:
         except json.JSONDecodeError as e:
             logger.warning(f"Failed to parse LLM JSON response: {e}, using fallback")
         
-        # Fallback: return the original sentence as semantic filter
         logger.warning(f"Using fallback mapping for '{sentence_description}'")
         return {
-            'category': None,  # Will be handled by the calling function
+            'category': None,
             'semantic_filter': sentence_description
         }
         

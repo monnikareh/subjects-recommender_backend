@@ -10,8 +10,8 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from app.subjects_update.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database, get_all_faculties
-from app.subjects_update.db.models import Course
+from app.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database, get_all_faculties
+from app.db.models import Course
 from app.logger_definition import logger
 
 from bertopic import BERTopic
