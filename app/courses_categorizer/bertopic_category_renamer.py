@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 import os
 import sys
 import json
@@ -6,18 +5,25 @@ from datetime import datetime
 from typing import Dict, List, Optional
 import re
 
+import requests
+from openai import OpenAI
+
+from app.recommender.recommender import get_available_categories
+
 # Ensure project root is on sys.path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from app.logger_definition import logger
-from app.recommender.simple_recommender import (
-    get_openai_client,
-    get_recommended_model,
-    get_available_categories,
-)
 
+
+def get_openai_client():
+    """Get OpenAI client configured for CERIT-SC Chat AI."""
+    return OpenAI(
+        base_url="https://chat.ai.e-infra.cz/api",
+        api_key=os.getenv("E_INFRA_API_TOKEN"),
+    )
 
 def _extract_json_object(text: str) -> Optional[str]:
     """
@@ -66,7 +72,7 @@ def generate_meaningful_category_names(
         guidance += f" Context: {context_note.strip()}"
 
     client = get_openai_client()
-    model = get_recommended_model()
+    model = "deepseek-r1"
     full_mapping: Dict[str, str] = {}
 
     for batch in _chunk_list(old_categories, batch_size):
@@ -94,10 +100,10 @@ Constraints:
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            max_tokens=2000,
             response_format={"type": "json_object"},
         )
 
+        print(completion)
         content = completion.choices[0].message.content.strip()
         json_text = content
         if not (json_text.startswith("{") and json_text.endswith("}")):
@@ -175,7 +181,7 @@ def run_for_faculties(
 
 if __name__ == "__main__":
     run_for_faculties(
-        faculties=["FI"],  # [] for all faculties
+        faculties=[],  # [] for all faculties
         context="Faculty-specific academic topics",
         out_dir="./outputs",
         batch_size=100,

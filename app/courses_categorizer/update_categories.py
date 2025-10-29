@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+from pathlib import Path
 from typing import Optional, List
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -8,12 +9,12 @@ if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
 from app.logger_definition import logger
-from app.db.database import SessionLocal
+from app.db.database import SessionLocal, get_all_faculties
 from app.db.models import Course
 
 
 def update_categories_in_db(
-    mapping_path: str,
+    mapping_path: Path,
     faculty: Optional[str] = None
 ) -> int:
     """
@@ -69,11 +70,14 @@ def main() -> dict[str, int]:
     # faculties = [f for f in get_all_faculties() if f and f.upper() != "FI"]
     # faculties = ["FI"]
     # faculties = get_all_faculties()
-    faculties = []
+    # faculties = []
     results: dict[str, int] = {}
+    files = list(Path("outputs").glob(f"category_name_mapping_*.json"))
+    newest_output = max(files, key=lambda f: f.stat().st_mtime)
+    print(newest_output)
     for fac in faculties:
         count = update_categories_in_db(
-            mapping_path="outputs/category_name_mapping_FI_20251011-223420.json",
+            mapping_path=newest_output,
             faculty=fac
         )
         logger.info(f"Updated {count} categories for faculty {fac}")
