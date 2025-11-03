@@ -1,7 +1,7 @@
 from app.db.database import test_connection, save_not_existing_courses
 from app.logger_definition import logger
-from app.subjects_update.data_processor import parse_courses, parse_courses_for_faculty
-from app.subjects_update.subject_generator.generator import generate_subjects_info_faculty, \
+from app.courses_update.data_processor import parse_courses, parse_courses_for_faculty
+from app.courses_update.subject_generator.generator import generate_subjects_info_faculty, \
     generate_subjects_info_all_faculties
 
 

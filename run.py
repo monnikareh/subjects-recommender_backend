@@ -7,7 +7,7 @@ import os
 import uvicorn
 
 from app.db.database import create_tables
-from app.subjects_update.update_subjects import update_subjects
+from app.courses_update.update_subjects import update_subjects
 
 if __name__ == "__main__":
     environment = os.environ.get("ENVIRONMENT")
