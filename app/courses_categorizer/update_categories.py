@@ -70,7 +70,7 @@ def main() -> dict[str, int]:
     # faculties = [f for f in get_all_faculties() if f and f.upper() != "FI"]
     # faculties = ["FI"]
     # faculties = get_all_faculties()
-    # faculties = []
+    faculties = []
     results: dict[str, int] = {}
     files = list(Path("outputs").glob(f"category_name_mapping_*.json"))
     newest_output = max(files, key=lambda f: f.stat().st_mtime)

@@ -339,7 +339,6 @@ def analyze_syllabus(syllabus_path, save_plots=True, plot_filename="tshape_analy
         "subjects_df": subjects_df
     }
 
-# Example usage
 if __name__ == "__main__":
     try:
         results = analyze_syllabus("../sylaby_abs_predmetu_mjmeuvtt.pdf")
