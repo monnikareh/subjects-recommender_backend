@@ -2,24 +2,54 @@ import pandas as pd
 import numpy as np
 from typing import List, Dict, Optional
 import re
-from collections import Counter
 import sys
 import os
+
+from sqlalchemy import inspect
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from app.db.database import courses_to_dataframe, get_courses_from_database, update_courses_in_database, get_all_faculties
+from app.db.database import get_courses_from_database, update_courses_in_database, get_all_faculties
 from app.db.models import Course
 from app.logger_definition import logger
 
 from bertopic import BERTopic
 from sentence_transformers import SentenceTransformer
 from sklearn.cluster import KMeans
-from sklearn.metrics.pairwise import cosine_similarity
 import umap
 
+def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
+    """
+    Convert Course ORM objects to a Pandas DataFrame including all columns.
+
+    Args:
+        courses (List[Course]): List of Course ORM objects
+
+    Returns:
+        pd.DataFrame: DataFrame containing all course attributes
+    """
+    if not courses:
+        logger.warning("No courses provided to convert.")
+        return pd.DataFrame()
+
+    # Get all column names from SQLAlchemy model
+    mapper = inspect(Course)
+    column_names = [column.key for column in mapper.columns]
+
+    data = []
+    for course in courses:
+        row = {}
+        for col in column_names:
+            value = getattr(course, col)
+            # replace None with empty string to avoid NaN if you prefer
+            row[col] = value if value is not None else ""
+        data.append(row)
+
+    df = pd.DataFrame(data, columns=column_names)
+    logger.info(f"Converted {len(courses)} courses to DataFrame with {len(column_names)} columns")
+    return df
 
 class BERTopicCategorizer:
     """
@@ -98,18 +128,16 @@ class BERTopicCategorizer:
     
     def _initialize_models(self):
         """Initialize BERTopic and embedding models."""
+        umap_model = umap.UMAP(
+            n_neighbors=30,
+            n_components=5,
+            min_dist=0.1,
+            metric='cosine',
+            random_state=42
+        )
         try:
             # Initialize embedding model
             self.embedding_model = SentenceTransformer(self.embedding_model_name)
-            
-            # Configure UMAP for small datasets
-            umap_model = umap.UMAP(
-                n_neighbors=min(15, 5),  # Reduce for small datasets
-                n_components=2,
-                min_dist=0.0,
-                metric='cosine',
-                random_state=42
-            )
 
             if self.use_predefined and self.n_topics:
                 # Use predefined categories with KMeans clustering
@@ -137,14 +165,6 @@ class BERTopicCategorizer:
             # Fallback to default BERTopic without custom embedding
             try:
                 logger.info("Attempting fallback to default BERTopic configuration...")
-                # Use minimal UMAP for small datasets
-                umap_model = umap.UMAP(
-                    n_neighbors=3,
-                    n_components=2,
-                    min_dist=0.0,
-                    metric='cosine',
-                    random_state=42
-                )
                 self.topic_model = BERTopic(
                     umap_model=umap_model,
                     min_topic_size=self.min_topic_size, 
@@ -231,15 +251,14 @@ class BERTopicCategorizer:
         
         return texts
     
-    def categorize_courses(self, courses: List[Course], manual_labels: Optional[Dict[str, str]] = None, update_existing_topics: bool = False) -> pd.DataFrame:
+    def categorize_courses(self, courses: List[Course], manual_labels: Optional[Dict[str, str]] = None) -> pd.DataFrame:
         """
         Categorize courses directly from database using BERTopic.
         
         Args:
             courses: List of courses objects
             manual_labels: Optional dict mapping course codes to category names
-            update_existing_topics: Whether to update existing topic model
-            
+
         Returns:
             DataFrame with added 'Category', 'Topic_ID', and 'Confidence' columns
         """
@@ -258,21 +277,9 @@ class BERTopicCategorizer:
         # Create text representations
         texts = self.create_course_texts(courses_df)
         logger.info(f"Created {len(texts)} course texts")
-        
-        # Fit and transform with BERTopic
-        if update_existing_topics and self.topics is not None:
-            # Update existing model with new data
-            new_topics, new_probs = self.topic_model.transform(texts)
-            self.topics = np.concatenate([self.topics, new_topics])
-            if new_probs is not None:
-                if self.probs is not None:
-                    self.probs = np.vstack([self.probs, new_probs])
-                else:
-                    self.probs = new_probs
-        else:
-            # Fit new model
-            self.topics, self.probs = self.topic_model.fit_transform(texts)
-        
+
+        self.topics, self.probs = self.topic_model.fit_transform(texts)
+
         # Get topic information
         topic_info = self.topic_model.get_topic_info()
         logger.info(f"Found {len(topic_info)} topics")
@@ -340,7 +347,7 @@ class BERTopicCategorizer:
                     topic_embedding = self.embedding_model.encode([topic_text])
                     
                     # Calculate similarity with predefined categories
-                    similarities = cosine_similarity(topic_embedding, category_embeddings)[0]
+                    similarities = self.embedding_model.similarity(topic_embedding, category_embeddings)[0]
                     best_category_idx = np.argmax(similarities)
                     best_similarity = similarities[best_category_idx]
                     
@@ -474,116 +481,12 @@ class BERTopicCategorizer:
         topic_info['Custom_Label'] = topic_info['Topic'].map(self.topic_labels)
         
         return topic_info
-    
-    def get_topic_words(self, topic_id: int, n_words: int = 10) -> List[tuple]:
-        """Get representative words for a topic."""
-        if self.topic_model is None:
-            return []
-        
-        try:
-            return self.topic_model.get_topic(topic_id)[:n_words]
-        except:
-            return []
-    
-    def get_topic_documents(self, topic_id: int, n_docs: int = 5) -> List[str]:
-        """Get representative documents for a topic."""
-        if self.topic_model is None or self.topics is None:
-            return []
-        
-        try:
-            return self.topic_model.get_representative_docs(topic_id)[:n_docs]
-        except:
-            return []
-    
-    def get_category_distribution(self) -> pd.DataFrame:
-        """Get distribution of courses across categories."""
-        if self.topics is None:
-            return pd.DataFrame()
-        
-        # Count topics
-        topic_counts = Counter(self.topics)
-        
-        # Create distribution dataframe
-        distribution = []
-        for topic_id, count in topic_counts.items():
-            category = self.topic_labels.get(topic_id, f"Topic {topic_id}")
-            distribution.append({
-                'Topic_ID': topic_id,
-                'Category': category,
-                'Count': count,
-                'Percentage': (count / len(self.topics)) * 100
-            })
-        
-        return pd.DataFrame(distribution).sort_values('Count', ascending=False)
-    
-    def visualize_topics(self, save_path: Optional[str] = None, **kwargs):
-        """Create topic visualization."""
-        if self.topic_model is None:
-            logger.error("No model available")
-            return
-        
-        try:
-            fig = self.topic_model.visualize_topics(**kwargs)
-            if save_path:
-                fig.write_html(save_path)
-                logger.info(f"Visualization saved to {save_path}")
-            else:
-                fig.show()
-        except Exception as e:
-            logger.error(f"Visualization failed: {e}")
-    
-    def save_model(self, path: str):
-        """Save the trained model and additional data."""
-        if self.topic_model is None:
-            logger.error("No model to save")
-            return
-        
-        try:
-            self.topic_model.save(path)
-            
-            import pickle
-            additional_data = {
-                'topics': self.topics,
-                'probs': self.probs,
-                'topic_labels': self.topic_labels,
-                'predefined_categories': self.predefined_categories,
-                'use_predefined': self.use_predefined
-            }
-            
-            with open(f"{path}_additional.pkl", 'wb') as f:
-                pickle.dump(additional_data, f)
-            
-            logger.info(f"Model and additional data saved to {path}")
-        except Exception as e:
-            logger.error(f"Failed to save model: {e}")
-    
-    def load_model(self, path: str):
-        """Load a trained model and additional data."""
-        try:
-            # Load BERTopic model
-            self.topic_model = BERTopic.load(path)
-            
-            # Load additional data
-            import pickle
-            with open(f"{path}_additional.pkl", 'rb') as f:
-                additional_data = pickle.load(f)
-            
-            self.topics = additional_data.get('topics')
-            self.probs = additional_data.get('probs')
-            self.topic_labels = additional_data.get('topic_labels', {})
-            self.predefined_categories = additional_data.get('predefined_categories', [])
-            self.use_predefined = additional_data.get('use_predefined', False)
-            
-            logger.info(f"Model and additional data loaded from {path}")
-        except Exception as e:
-            logger.error(f"Failed to load model: {e}")
-            self.topic_model = None
 
 def categorize_fi():
     from manual_labels_fi import manual_labels
     logger.info("PROCESSING FI FACULTY: Hybrid BERTopic - With Manual Labels")
     try:
-        courses = get_courses_from_database('fi')
+        courses = get_courses_from_database('FI')
         if not courses:
             logger.warning(f"No courses found for faculty FI")
 
@@ -601,10 +504,10 @@ def categorize_fi():
             manual_labels=manual_labels
         )
 
-        if not result.empty:
-            categorizer.add_categories_to_database(result)
-        else:
-            logger.warning(f"No results for faculty fi")
+        # if not result.empty:
+        #     categorizer.add_categories_to_database(result)
+        # else:
+        #     logger.warning(f"No results for faculty fi")
 
     except Exception as e:
         logger.error(f"Failed to process faculty fi: {e}")
@@ -632,7 +535,7 @@ def categorize_other_faculties():
 
             categorizer = BERTopicCategorizer(
                 embedding_model="all-MiniLM-L6-v2",
-                min_topic_size=3,
+                min_topic_size=2,
                 use_predefined=False
             )
             result = categorizer.categorize_courses(courses)
@@ -644,3 +547,5 @@ def categorize_other_faculties():
 
         except Exception as e:
             logger.error(f"Failed to process faculty {faculty}: {e}")
+
+categorize_fi()
