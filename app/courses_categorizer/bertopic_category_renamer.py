@@ -5,7 +5,6 @@ from datetime import datetime
 from typing import Dict, List, Optional
 import re
 
-import requests
 from openai import OpenAI
 
 from app.recommender.recommender import get_available_categories

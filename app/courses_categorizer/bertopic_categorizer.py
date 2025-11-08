@@ -504,10 +504,10 @@ def categorize_fi():
             manual_labels=manual_labels
         )
 
-        # if not result.empty:
-        #     categorizer.add_categories_to_database(result)
-        # else:
-        #     logger.warning(f"No results for faculty fi")
+        if not result.empty:
+            categorizer.add_categories_to_database(result)
+        else:
+            logger.warning(f"No results for faculty fi")
 
     except Exception as e:
         logger.error(f"Failed to process faculty fi: {e}")
