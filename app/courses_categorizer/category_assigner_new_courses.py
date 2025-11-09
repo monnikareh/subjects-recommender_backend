@@ -13,9 +13,8 @@ This script:
 import os
 import sys
 import numpy as np
-from typing import List, Dict, Tuple, Optional
+from typing import List, Dict, Tuple
 import pandas as pd
-import re
 
 # Add project root to path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__)))
@@ -25,45 +24,40 @@ if project_root not in sys.path:
 from app.db.database import SessionLocal, get_all_faculties
 from app.db.models import Course
 from app.logger_definition import logger
-from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity
+from app.courses_categorizer.bertopic_categorizer import BERTopicCategorizer, courses_to_dataframe
 
 
 class CategoryAssigner:
     """
     Intelligent category assignment using semantic similarity.
-    Leverages the existing embedding infrastructure from the recommender system.
+    Reuses functionality from BERTopicCategorizer to avoid code duplication.
     """
     
-    def __init__(self):
+    def __init__(self, embedding_model: str = "all-MiniLM-L6-v2"):
         """
-        Initialize the intelligent category assigner using existing embedder.
+        Initialize the intelligent category assigner reusing BERTopicCategorizer functionality.
+        
+        Args:
+            embedding_model: Sentence transformer model to use (defaults to same as BERTopicCategorizer)
         """
-        self.embedding_manager = get_embedding_manager()
+        self.categorizer = BERTopicCategorizer(
+            embedding_model=embedding_model,
+            min_topic_size=1,
+            use_predefined=False
+        )
         self.category_embeddings = {}
         self.category_representatives = {}
         
-        logger.info("✓ Initialized category assigner using existing embedding infrastructure")
-    
-    def preprocess_text(self, text: str) -> str:
-        """Preprocess text for better similarity matching."""
-        if not text or pd.isna(text):
+        logger.info("✓ Initialized category assigner reusing BERTopicCategorizer functionality")
+
+    def create_course_text(self, course: Course) -> str:
+        """Create a comprehensive text representation of a course using BERTopicCategorizer's method."""
+        courses_df = courses_to_dataframe([course])
+        if courses_df.empty:
             return ""
         
-        # Convert to string and lowercase
-        text = str(text).lower()
-        
-        # Remove special characters but keep spaces and basic punctuation
-        text = re.sub(r'[^\w\s\-\.]', ' ', text)
-        
-        # Remove extra whitespace
-        text = re.sub(r'\s+', ' ', text).strip()
-        
-        return text
-    
-    def create_course_text(self, course: Course) -> str:
-        """Create a comprehensive text representation of a course using the embedder's method."""
-        # Use the same method as the embedder for consistency
-        return self.embedding_manager.create_course_text(course)
+        texts = self.categorizer.create_course_texts(courses_df)
+        return texts[0] if texts else ""
     
     def get_category_representatives(self, faculty: str) -> Dict[str, List[Course]]:
         """Get representative courses for each category in a faculty."""
@@ -97,24 +91,29 @@ class CategoryAssigner:
             db.close()
     
     def create_category_embeddings(self, category_representatives: Dict[str, List[Course]]) -> Dict[str, np.ndarray]:
-        """Create embeddings for each category based on representative courses."""
+        """Create embeddings for each category based on representative courses using BERTopicCategorizer's embedding model."""
         category_embeddings = {}
+        
+        if not self.categorizer.embedding_model:
+            logger.error("Embedding model not available from BERTopicCategorizer")
+            return category_embeddings
         
         for category, courses in category_representatives.items():
             try:
-                # Create text representations for all courses in this category
-                category_texts = []
-                for course in courses:
-                    course_text = self.create_course_text(course)
-                    if course_text and course_text.strip():
-                        category_texts.append(course_text)
+                courses_df = courses_to_dataframe(courses)
+                if courses_df.empty:
+                    logger.warning(f"No valid courses for category {category}")
+                    continue
+                
+                category_texts = self.categorizer.create_course_texts(courses_df)
+                
+                category_texts = [text for text in category_texts if text and text.strip()]
                 
                 if not category_texts:
                     logger.warning(f"No valid texts for category {category}")
                     continue
                 
-                # Use the embedder's model to create embeddings
-                embeddings = self.embedding_manager.embedding_model.encode(category_texts)
+                embeddings = self.categorizer.embedding_model.encode(category_texts)
                 
                 # Average the embeddings to get a category representation
                 category_embedding = np.mean(embeddings, axis=0)
@@ -130,30 +129,28 @@ class CategoryAssigner:
         return category_embeddings
     
     def find_best_category_semantic(self, course: Course, category_embeddings: Dict[str, np.ndarray]) -> Tuple[str, float]:
-        """Find the best category using semantic similarity with the embedder's compute_semantic_similarity function."""
+        """Find the best category using semantic similarity with BERTopicCategorizer's embedding model."""
         course_text = self.create_course_text(course)
         
         if not course_text or course_text.strip() == "":
             logger.info(f"⚠️  No text content for course {course.course_code}, assigning to 'Other'")
             return "Other", 0.0
         
+        if not self.categorizer.embedding_model:
+            logger.error("Embedding model not available from BERTopicCategorizer")
+            return "Other", 0.0
+        
         try:
-            # Use the embedder's semantic similarity function for consistency
-            similarities = {}
-            for category, category_embedding in category_embeddings.items():
-                category_text = f"Category: {category}"
-                similarity = compute_semantic_similarity(course_text, category_text, course.id)
-                similarities[category] = similarity
+            course_embedding = self.categorizer.embedding_model.encode([course_text])
             
-            # Find the best match
-            best_category = max(similarities, key=similarities.get)
-            best_similarity = similarities[best_category]
+            category_names = list(category_embeddings.keys())
+            category_embeddings_matrix = np.array([category_embeddings[cat] for cat in category_names])
             
-            # Log the top 3 similarities for debugging
-            sorted_similarities = sorted(similarities.items(), key=lambda x: x[1], reverse=True)
-            top_3 = sorted_similarities[:3]
-            logger.info(f"🔍 {course.course_code} similarity scores: {', '.join([f'{cat}: {sim:.3f}' for cat, sim in top_3])}")
+            similarities = self.categorizer.embedding_model.similarity(course_embedding, category_embeddings_matrix)[0]
             
+            best_category_idx = np.argmax(similarities)
+            best_similarity = float(similarities[best_category_idx])
+            best_category = category_names[best_category_idx]
             return best_category, best_similarity
             
         except Exception as e:
@@ -224,38 +221,30 @@ class CategoryAssigner:
             low_confidence_count = 0
             
             for course in uncategorized_courses:
-                # Log course being processed
                 course_name = course.course_name_en or course.course_name or "Unknown"
                 logger.info(f"🔄 Processing course {course.course_code}: '{course_name[:50]}...'")
                 
                 if category_embeddings:
-                    # Use semantic similarity with embedder
                     best_category, confidence = self.find_best_category_semantic(course, category_embeddings)
                 else:
-                    # Use text matching fallback
                     best_category, confidence = self.find_best_category_text(course, category_representatives)
                 
-                # Check confidence threshold
                 if confidence < min_confidence:
                     logger.info(f"Low confidence ({confidence:.3f}) for course {course.course_code}, assigning to 'Other'")
                     best_category = "Other"
                     low_confidence_count += 1
                 
-                # Update the course in the database
                 course.category = best_category
                 updated_count += 1
                 
-                # Log each assignment with course details
                 course_name = course.course_name_en or course.course_name or "Unknown"
                 logger.info(f"📚 {course.course_code}: '{course_name[:50]}...' → '{best_category}' (confidence: {confidence:.3f})")
             
-            # Commit all changes to the database
             db.commit()
             logger.info(f"✅ Successfully assigned categories to {updated_count} courses in faculty {faculty}")
             if low_confidence_count > 0:
                 logger.info(f"  - {low_confidence_count} courses assigned to 'Other' due to low confidence")
             
-            # Verify the changes were saved
             logger.info("🔍 Verifying database changes...")
             verification_count = db.query(Course).filter(
                 Course.faculty == faculty,
@@ -318,15 +307,13 @@ def main():
     """Main function to run intelligent category assignment."""
     logger.info("🚀 Starting intelligent category assignment")
     
-    # Check initial state
     check_database_categories()
     
-    # Initialize the assigner
     assigner = CategoryAssigner()
     
     # Get all faculties
-    # all_faculties = get_all_faculties()
-    all_faculties = ['FI']
+    all_faculties = get_all_faculties()
+    # all_faculties = ['FI']
     if not all_faculties:
         logger.error("No faculties found")
         return
@@ -345,6 +332,7 @@ def main():
     
     logger.info(f"🎉 Category assignment for new courses complete! Updated {total_updated} courses total")
     
-    # Check final state
     logger.info("\n" + "="*50)
     check_database_categories()
+
+main()
