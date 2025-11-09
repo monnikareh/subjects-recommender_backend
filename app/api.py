@@ -13,11 +13,13 @@ from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+import pandas as pd
 
 from app.logger_definition import logger
 from app.db.database import SessionLocal, get_courses_from_database, create_tables
 from app.db.models import Course, Feedback
 from app.courses_update.update_subjects import update_subjects
+import json
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
@@ -26,6 +28,8 @@ from app.recommender.recommender import (
     knapsack_recommendation, get_available_categories, process_sentence_categories, remove_duplicit_cats
 )
 from app.recommender.embedder import initialize_cache_with_all_courses
+from app.tshape_generator import tshape_generator
+
 
 class CourseResponse(BaseModel):
     id: int
@@ -405,7 +409,6 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
     the T-shape profile by categorizing subjects using the database categories.
     """
     try:
-        import tshape_generator
 
         # Load courses from database
         logger.info("Loading courses from database for T-shape analysis")
@@ -418,7 +421,6 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         if not database_courses:
                 raise HTTPException(status_code=500, detail="No courses found in database")
 
-        import pandas as pd
         subjects_data = []
         for subject in request.subjects:
             subjects_data.append({
@@ -791,8 +793,6 @@ async def get_role_templates():
     the role name (from filename) along with their depth and breadth categories.
     """
     try:
-        import json
-        from pathlib import Path
         
         # Path to the tshape_templates folder
         templates_path = Path("app/t-shape_generator/tshape_templates")
