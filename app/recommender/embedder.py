@@ -1,10 +1,12 @@
-from typing import List, Any, Optional, Tuple
+from typing import List, Any, Optional
 
 import faiss
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from app.logger_definition import logger
+import pickle
+import os
 
 
 class CourseEmbeddingManager:
@@ -68,7 +70,7 @@ class CourseEmbeddingManager:
             self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
 
         dimension = self.embeddings.shape[1]
-        self.index = faiss.IndexFlatIP(dimension)  # Inner product for cosine similarity
+        self.index = faiss.IndexFlatIP(dimension)
 
         faiss.normalize_L2(self.embeddings)
         self.index.add(self.embeddings)
@@ -130,23 +132,6 @@ class CourseEmbeddingManager:
         
         return False
 
-    def search_similar_courses(self, query: str, k: int = 10) -> List[Tuple[int, float]]:
-        """Search for courses similar to the query text."""
-        if self.index is None:
-            raise ValueError("Index not built. Call build_embeddings_index first.")
-
-        query_embedding = self.embedding_model.encode([query])
-        faiss.normalize_L2(query_embedding)
-
-        scores, indices = self.index.search(query_embedding, k)
-
-        results = []
-        for i, (score, idx) in enumerate(zip(scores[0], indices[0])):
-            if idx < len(self.course_ids):  # Valid index
-                results.append((self.course_ids[idx], float(score)))
-
-        return results
-
     def get_course_embedding(self, course_id: int) -> Optional[np.ndarray]:
         """Get embedding for a specific course."""
         if self.index is None:
@@ -161,9 +146,6 @@ class CourseEmbeddingManager:
     def save_index(self) -> None:
         """Save FAISS index and metadata to disk."""
         try:
-            import os
-            import pickle
-            
             if self.index is not None:
                 faiss.write_index(self.index, self.index_path)
                 logger.info(f"Saved FAISS index to {self.index_path}")
@@ -188,8 +170,6 @@ class CourseEmbeddingManager:
     def load_index(self) -> bool:
         """Load FAISS index and metadata from disk."""
         try:
-            import os
-            import pickle
             
             if not (os.path.exists(self.index_path) and os.path.exists(self.metadata_path)):
                 logger.info("No existing index found")
@@ -251,11 +231,9 @@ class CourseEmbeddingManager:
                 course_embedding = None
 
         if course_embedding is None:
-            # Use normalize_embeddings=True for proper cosine similarity
             course_embedding = self.embedding_model.encode([course_text], normalize_embeddings=True)
             logger.debug(f"Computed real-time embedding for course {course_id}")
 
-        # Encode interest text with normalization
         interest_embedding = self.embedding_model.encode([interest_text], normalize_embeddings=True)
 
         similarity_tensor = self.embedding_model.similarity_pairwise(course_embedding, interest_embedding)

@@ -304,7 +304,6 @@ def filter_and_score_courses(
                             print(
                                 f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f} - MARKED AS MANDATORY")
                         else:
-                            # Still add some bonus for lower similarity
                             semantic_bonus = similarity * 10
                             score += semantic_bonus
                             print(
