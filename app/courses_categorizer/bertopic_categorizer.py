@@ -342,16 +342,20 @@ class BERTopicCategorizer:
                 topic_words = self.topic_model.get_topic(topic_id)
                 
                 if topic_words:
-                    # Create text representation of topic
                     topic_text = " ".join([word for word, _ in topic_words[:10]])
-                    topic_embedding = self.embedding_model.encode([topic_text])
-                    
-                    # Calculate similarity with predefined categories
-                    similarities = self.embedding_model.similarity(topic_embedding, category_embeddings)[0]
+                    topic_embedding = self.embedding_model.encode([topic_text], normalize_embeddings=True)
+                    if isinstance(topic_embedding, np.ndarray) and topic_embedding.dtype != np.float32:
+                        topic_embedding = topic_embedding.astype(np.float32)
+                    elif hasattr(topic_embedding, 'numpy'):
+                        topic_embedding = topic_embedding.cpu().numpy().astype(np.float32)
+
+                    similarities_tensor = self.embedding_model.similarity_pairwise(topic_embedding, category_embeddings)
+                    similarities = similarities_tensor.cpu().numpy() if hasattr(similarities_tensor, 'cpu') else np.array(similarities_tensor)
+                    if similarities.ndim > 1:
+                        similarities = similarities.flatten()
                     best_category_idx = np.argmax(similarities)
-                    best_similarity = similarities[best_category_idx]
+                    best_similarity = float(similarities[best_category_idx])
                     
-                    # Use predefined category if similarity is high enough
                     if best_similarity > 0.3:
                         topic_labels[topic_id] = self.predefined_categories[best_category_idx]
                     else:
@@ -359,7 +363,6 @@ class BERTopicCategorizer:
                 else:
                     topic_labels[topic_id] = row['Name']
         else:
-            # Fallback to original topic names
             for _, row in topic_info.iterrows():
                 topic_labels[row['Topic']] = row['Name']
         
@@ -380,7 +383,11 @@ class BERTopicCategorizer:
         
         # Generate embeddings for category texts
         if self.embedding_model:
-            category_embeddings = self.embedding_model.encode(category_texts)
+            category_embeddings = self.embedding_model.encode(category_texts, normalize_embeddings=True)
+            if isinstance(category_embeddings, np.ndarray) and category_embeddings.dtype != np.float32:
+                category_embeddings = category_embeddings.astype(np.float32)
+            elif hasattr(category_embeddings, 'numpy'):
+                category_embeddings = category_embeddings.cpu().numpy().astype(np.float32)
             return category_embeddings
         else:
             return None
@@ -547,5 +554,3 @@ def categorize_other_faculties():
 
         except Exception as e:
             logger.error(f"Failed to process faculty {faculty}: {e}")
-
-categorize_fi()
