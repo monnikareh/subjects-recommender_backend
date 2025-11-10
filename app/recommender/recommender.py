@@ -17,7 +17,7 @@ from collections import defaultdict
 from app.logger_definition import logger
 
 import numpy as np
-
+import pulp
 
 def get_available_models():
     """
@@ -236,12 +236,6 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
         'index_mapping': index_mapping
     }
 
-
-def cosine_similarity(a, b):
-    a, b = np.array(a), np.array(b)
-    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
-
-
 def filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=None, fields_of_study=None, target_filters=None,
@@ -256,87 +250,73 @@ def filter_and_score_courses(
     scores = {}
     high_similarity_courses = []  # For mandatory mode
 
-    for c in courses:
-        if c.category not in desired_targets:
+    for course in courses:
+        if course.category not in desired_targets:
             continue
 
-        if c.semester not in ['podzim 2025', 'jaro 2026']:
+        if course.semester not in ['podzim 2025', 'jaro 2026']:
             continue
 
-        if study_type and c.study_type:
-            allowed_types = {s.strip().lower() for s in c.study_type.split(",")}
+        if study_type and course.study_type:
+            allowed_types = {s.strip().lower() for s in course.study_type.split(",")}
             if study_type.lower() not in allowed_types:
                 continue
 
-        if fields_of_study and c.fields_of_study:
-            allowed_fields = {s.strip() for s in c.fields_of_study.split(",")}
+        if fields_of_study and course.fields_of_study:
+            allowed_fields = {s.strip() for s in course.fields_of_study.split(",")}
             if not (set(fields_of_study) & allowed_fields):
                 continue
 
-        '''
-        if c.prerequisites:
-            #print(c.prerequisites)
-            prereq_text = c.prerequisites.strip()
-            if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
-                # For complex prerequisites, we'll skip the filtering for now
-                # TODO: Implement proper logical prerequisite parsing
-                pass
-            else:
-                # Simple comma-separated prerequisites
-                prereqs = {p.strip() for p in prereq_text.split(",") if p.strip()}
-                if prereqs and not prereqs.issubset(completed_courses):
-                    continue
-        '''
         # --- Scoring (objective contribution) ---
-        cat = c.category
-        need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
-        marginal_gain = min(c.credits or 0, need)
+        category = course.category
+        need = max(0, desired_targets.get(category, 0) - current_credits.get(category, 0))
+        marginal_gain = min(course.credits or 0, need)
 
         score = marginal_gain
 
         # Bonus for matching study_type
-        if study_type and c.study_type and study_type.lower() in c.study_type.lower():
+        if study_type and course.study_type and study_type.lower() in course.study_type.lower():
             score += 0.5
 
         # Bonus for matching fields_of_study
-        if fields_of_study and c.fields_of_study:
-            if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
+        if fields_of_study and course.fields_of_study:
+            if set(fields_of_study) & {s.strip() for s in course.fields_of_study.split(",")}:
                 score += 0.5
 
         # --- semantic similarity bonus ---
-        if target_filters and cat in target_filters:
+        if target_filters and category in target_filters:
             # Get the target text for this specific category
-            target_texts = [t.strip() for t in target_filters[cat].split(";") if t.strip()]
+            target_texts = [t.strip() for t in target_filters[category].split(";") if t.strip()]
 
             try:
-                course_text = get_embedding_manager().create_course_text(c)
+                course_text = get_embedding_manager().create_course_text(course)
                 for target_text in target_texts:
-                    similarity = compute_semantic_similarity(course_text, target_text, course_id=c.id)
+                    similarity = compute_semantic_similarity(course_text, target_text, course_id=course.id)
 
                     if semantic_mode == "marginal":
                         # Marginal Gain Scaling Mode: Multiply marginal gain by semantic similarity
                         score = score * (1 + similarity * 2)  # Scale factor based on similarity
                         print(
-                            f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f}, scaled_score={score:.2f}")
+                            f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f}, scaled_score={score:.2f}")
 
                     elif semantic_mode == "mandatory":
                         # Mandatory High-Similarity Courses Mode: Mark high-similarity courses as mandatory
                         if similarity >= semantic_threshold:
-                            high_similarity_courses.append(c)
+                            high_similarity_courses.append(course)
                             print(
-                                f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f} - MARKED AS MANDATORY")
+                                f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f} - MARKED AS MANDATORY")
                         else:
                             # Still add some bonus for lower similarity
                             semantic_bonus = similarity * 10
                             score += semantic_bonus
                             print(
-                                f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
+                                f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
 
             except Exception as e:
-                print(f"Error computing similarity for {c.course_code}: {e}")
+                print(f"Error computing similarity for {course.course_code}: {e}")
 
-        scores[c.id] = score
-        filtered_courses.append(c)
+        scores[course.id] = score
+        filtered_courses.append(course)
 
     return filtered_courses, scores, high_similarity_courses
 
@@ -360,17 +340,16 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
     depth_weights = list(range(len(depth_cats), 0, -1))  # e.g. [3,2,1]
     total_depth_w = sum(depth_weights)
     depth_alloc = {
-        cat: max(1, int(depth_budget * (w / total_depth_w)))
+        cat: max(1, int(round(depth_budget * (w / total_depth_w))))
         for cat, w in zip(depth_cats, depth_weights)
     }
 
     # --- Breadth allocation ---
-    breadth_cats = breadth_categories  # keep all categories
-    breadth_weights = list(range(len(breadth_cats), 0, -1))  # [n, n-1, ..., 1]
+    breadth_weights = list(range(len(breadth_categories), 0, -1))  # [n, n-1, ..., 1]
     total_breadth_w = sum(breadth_weights)
     breadth_alloc = {
         cat: max(1, int(round(breadth_budget * (w / total_breadth_w))))
-        for cat, w in zip(breadth_cats, breadth_weights)
+        for cat, w in zip(breadth_categories, breadth_weights)
     }
 
     return {**depth_alloc, **breadth_alloc}
@@ -411,7 +390,6 @@ def get_all_prereqs(course_code, graph, visited=None):
             visited.add(prereq)
             visited |= get_all_prereqs(prereq, graph, visited)
     return visited
-import pulp
 
 def knapsack_recommendation(
     current_credits,
@@ -451,6 +429,7 @@ def knapsack_recommendation(
 
     for cat, target in desired_targets.items():
         # Upper bound constraint
+        # It sums up credits of all courses that were selected => x[c.id] == 1
         prob += (
             pulp.lpSum((c.credits or 0) * x[c.id] for c in courses if c.category == cat)
             <= target + 3
