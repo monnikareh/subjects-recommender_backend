@@ -9,14 +9,12 @@ project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, \
-    initialize_cache_with_all_courses
+from app.recommender.embedder import get_embedding_manager, initialize_cache_with_all_courses
 from app.db.database import get_courses_from_database
 from collections import defaultdict
 
 from app.logger_definition import logger
 
-import numpy as np
 import pulp
 
 def get_available_models():
@@ -291,7 +289,7 @@ def filter_and_score_courses(
             try:
                 course_text = get_embedding_manager().create_course_text(course)
                 for target_text in target_texts:
-                    similarity = compute_semantic_similarity(course_text, target_text, course_id=course.id)
+                    similarity = get_embedding_manager().compute_semantic_similarity(course_text, target_text, course_id=course.id)
 
                     if semantic_mode == "marginal":
                         # Marginal Gain Scaling Mode: Multiply marginal gain by semantic similarity

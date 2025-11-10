@@ -795,7 +795,7 @@ async def get_role_templates():
     try:
         
         # Path to the tshape_templates folder
-        templates_path = Path("app/t-shape_generator/tshape_templates")
+        templates_path = Path("app/tshape_generator/tshape_templates")
         
         if not templates_path.exists():
             raise HTTPException(status_code=404, detail="Templates folder not found")
