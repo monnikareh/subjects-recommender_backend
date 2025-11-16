@@ -171,9 +171,14 @@ def compute_tshape(df, min_percentage=None):
     )
 
     # Depth categories only from filtered categories
-    depth_categories = filtered_category_percentages[
-        filtered_category_percentages >= min_percentage
-        ].index.tolist()
+    sorted_categories = filtered_category_percentages.sort_values(ascending=False)
+    # Filter categories by threshold
+    eligible_categories = [
+        cat for cat in sorted_categories.index
+        if sorted_categories[cat] >= min_percentage
+    ]
+    # Depth: take up to max_depth categories
+    depth_categories = eligible_categories[:4]
     depth = filtered_category_credits[depth_categories].sum()
 
     # Breadth categories only from filtered categories

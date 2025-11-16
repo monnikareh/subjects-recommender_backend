@@ -377,8 +377,6 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             faculty=request.faculty
         )
 
-        print(recommended_courses)
-
         # Calculate total recommended credits
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
 
