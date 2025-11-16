@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 import pandas as pd
 
 from app.api_models import TShapeResponse, TShapeRequest, CategoryInfo, RecommendationResponse, RecommendationRequest, \
-    CourseResponse, RoleTemplates, RoleCategory, FeedbackResponse, FeedbackCreate
+    CourseResponse, RoleTemplates, RoleCategory, FeedbackResponse, FeedbackCreate, TaskStatusResponse, TaskCreateResponse
+from app.task_manager import task_manager
 from app.logger_definition import logger
 from app.db.database import SessionLocal, get_courses_from_database, create_tables
 from app.db.models import Course, Feedback
@@ -285,26 +286,12 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"T-shape analysis failed: {str(e)}")
 
 
-@app.post("/recommendations/simple", response_model=RecommendationResponse)
-async def get_simple_recommendations(request: RecommendationRequest, db: Session = Depends(get_db)):
-    """
-    Get course recommendations using the linear-based recommender.
-
-    This endpoint uses a T-shape approach to recommend courses based on:
-    - Depth categories (areas of specialization) - can be provided as category names or sentences
-    - Breadth categories (areas of general knowledge) - can be provided as category names or sentences
-    - Current credits in each category
-    - Study type and field preferences
-    - Prerequisites and completed courses
-
-    You can use either:
-    - Traditional approach: depth_categories and breadth_categories with exact category names
-    - Sentence-based approach: depth_sentences and breadth_sentences with natural language descriptions
-    - Mixed approach: combine both methods
-    """
+def get_recommendations_task(request: RecommendationRequest, task_id: str):
     try:
+        task_manager.start_task(task_id)
+        
         logger.info(
-            f"Starting simple recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
+            f"[Task {task_id}] Starting recommendation generation for {len(request.depth_categories or [])} depth and {len(request.breadth_categories or [])} breadth categories")
 
         # Set default current credits if not provided
         current_credits = request.current_credits or {}
@@ -320,10 +307,8 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             request.breadth_categories = []
 
         available_categories = get_available_categories(faculty=request.faculty)
-        # Process depth sentences if provided
         if request.depth_sentences:
-            logger.info("Processing depth sentences with LLM")
-            
+
             # Convert string keys to integers if needed
             if isinstance(request.depth_sentences, dict):
                 depth_sentences = {int(k): v for k, v in request.depth_sentences.items()}
@@ -381,9 +366,9 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
 
         logger.info(
-            f"Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
+            f"[Task {task_id}] Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
 
-        return RecommendationResponse(
+        result = RecommendationResponse(
             recommended_courses=recommended_courses,
             targets=targets,
             total_credits=request.max_credits,
@@ -392,10 +377,85 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             breadth_categories=breadth,
             max_credits=request.max_credits
         )
-
+        
+        task_manager.complete_task(task_id, result)
+        
     except Exception as e:
-        logger.error(f"Simple recommendation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Simple recommendation failed: {str(e)}")
+        logger.error(f"[Task {task_id}] Recommendation generation failed: {e}", exc_info=True)
+        task_manager.fail_task(task_id, str(e))
+
+
+@app.post("/recommendations/simple", response_model=TaskCreateResponse)
+async def create_recommendation_task(request: RecommendationRequest, db: Session = Depends(get_db)):
+    """
+    Create a background task to generate course recommendations.
+    
+    This endpoint immediately returns a task ID. Use the /recommendations/status/{task_id}
+    endpoint to check the status and retrieve results once the task is completed.
+
+    The recommendation uses a T-shape approach to recommend courses based on:
+    - Depth categories (areas of specialization) - can be provided as category names or sentences
+    - Breadth categories (areas of general knowledge) - can be provided as category names or sentences
+    - Current credits in each category
+    - Study type and field preferences
+    - Prerequisites and completed courses
+
+    You can use either:
+    - Traditional approach: depth_categories and breadth_categories with exact category names
+    - Sentence-based approach: depth_sentences and breadth_sentences with natural language descriptions
+    - Mixed approach: combine both methods
+    """
+    try:
+        # Create a new task
+        task_id = task_manager.create_task()
+        
+        # Start the recommendation generation in a background thread
+        thread = threading.Thread(
+            target=get_recommendations_task,
+            args=(request, task_id),
+            daemon=True
+        )
+        thread.start()
+        
+        logger.info(f"Created recommendation task {task_id}")
+        
+        return TaskCreateResponse(
+            task_id=task_id,
+            status="pending",
+            message="Recommendation task created successfully."
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to create recommendation task: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to create recommendation task: {str(e)}")
+
+
+@app.get("/recommendations/status/{task_id}", response_model=TaskStatusResponse)
+async def get_recommendation_status(task_id: str):
+    """
+    Get the status and result of a recommendation task.
+    
+    Returns:
+    - status: "pending", "running", "completed", or "failed"
+    - result: The RecommendationResponse when status is "completed"
+    - error: Error message when status is "failed"
+    """
+    task = task_manager.get_task(task_id)
+    
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    
+    task_dict = task.to_dict()
+    
+    return TaskStatusResponse(
+        task_id=task_dict["task_id"],
+        status=task_dict["status"],
+        created_at=task_dict["created_at"],
+        started_at=task_dict["started_at"],
+        completed_at=task_dict["completed_at"],
+        error=task_dict["error"],
+        result=task_dict["result"]
+    )
 
 @app.get("/")
 async def root():
@@ -413,6 +473,7 @@ async def root():
             "course_by_code": "/courses/{course_code}",
             "tshape_analyze": "/tshape/analyze",
             "simple_recommendations": "/recommendations/simple",
+            "recommendation_status": "/recommendations/status/{task_id}",
             "scheduler_status": "/scheduler/status",
             "trigger_cleanup": "/scheduler/trigger-cleanup",
             "trigger_cache_refresh": "/scheduler/trigger-cache-refresh",

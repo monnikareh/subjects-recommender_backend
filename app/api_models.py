@@ -209,3 +209,17 @@ class FeedbackResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+class TaskStatusResponse(BaseModel):
+    task_id: str
+    status: str  # "pending", "running", "completed", "failed"
+    created_at: str
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+    error: Optional[str] = None
+    result: Optional[RecommendationResponse] = None
+
+class TaskCreateResponse(BaseModel):
+    task_id: str
+    status: str
+    message: str
