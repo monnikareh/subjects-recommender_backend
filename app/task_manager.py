@@ -26,6 +26,8 @@ class Task:
         self.error: Optional[str] = None
         self.result: Optional[Any] = None
         self._lock = threading.Lock()
+        self.cancelled: bool = False
+
     
     def start(self):
         with self._lock:
@@ -43,6 +45,10 @@ class Task:
             self.status = TaskStatus.FAILED
             self.completed_at = datetime.utcnow().isoformat()
             self.error = error
+
+    def cancel(self):
+        with self._lock:
+            self.cancelled = True
     
     def to_dict(self) -> Dict:
         with self._lock:
@@ -101,7 +107,16 @@ class TaskManager:
             logger.info(f"Completed task {task_id}")
         else:
             logger.warning(f"Attempted to complete non-existent task {task_id}")
-    
+
+    def cancel_task(self, task_id: str) -> bool:
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if not task:
+                return False
+            task.cancel()
+            logger.info(f"Cancellation requested for task {task_id}")
+            return True
+
     def fail_task(self, task_id: str, error: str):
         task = self.get_task(task_id)
         if task:

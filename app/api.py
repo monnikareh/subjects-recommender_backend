@@ -457,6 +457,13 @@ async def get_recommendation_status(task_id: str):
         result=task_dict["result"]
     )
 
+@app.post("/cancel/{task_id}")
+async def cancel_task(task_id: str):
+    ok = task_manager.cancel_task(task_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    return {"success": True, "message": f"Cancellation requested for {task_id}"}
+
 @app.get("/")
 async def root():
     """Root endpoint with API information"""
@@ -478,7 +485,8 @@ async def root():
             "trigger_cleanup": "/scheduler/trigger-cleanup",
             "trigger_cache_refresh": "/scheduler/trigger-cache-refresh",
             "feedback": "/feedback",
-            "feedback_by_id": "/feedback/{feedback_id}"
+            "feedback_by_id": "/feedback/{feedback_id}",
+            "task_cancellation": "/cancel/{task_id}",
         }
     }
 
@@ -838,21 +846,43 @@ async def get_feedback_by_id(feedback_id: int, db: Session = Depends(get_db)):
         logger.error(f"Failed to retrieve feedback {feedback_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to retrieve feedback: {str(e)}")
 
-@app.post("/subjects/update")
-async def subjects_update_endpoint(
-    faculty: Optional[str] = Query(None, description="Faculty code to update (optional)"),
-):
-    """
-    Trigger subjects update job.
-
-    - Query params:
-      - faculty (optional): only update this faculty
-    """
+def subjects_update_task(faculty: Optional[str], task_id: str):
     try:
-        thread = threading.Thread(target=update_subjects, args=(faculty,), daemon=True)
+        task_manager.start_task(task_id)
+        logger.info(f"[Task {task_id}] Starting subjects update for faculty={faculty}")
+
+        def check_cancel() -> bool:
+            t = task_manager.get_task(task_id)
+            return bool(t and getattr(t, "cancelled", False))
+
+        update_subjects(faculty=faculty, check_cancel=check_cancel)
+
+        logger.info(f"[Task {task_id}] Subjects update finished")
+        task_manager.complete_task(task_id, {"message": "Subjects update completed", "faculty": faculty})
+
+    except Exception as e:
+        if 'cancel' in str(e).lower():
+            logger.info(f"[Task {task_id}] Cancelled by user")
+            task_manager.fail_task(task_id, "Cancelled by user")
+            return
+
+        logger.exception(f"[Task {task_id}] Subjects update failed: {e}")
+        task_manager.fail_task(task_id, str(e))
+
+@app.post("/subjects/update", response_model=TaskCreateResponse)
+async def subjects_update_endpoint(faculty: Optional[str] = Query(None, description="Faculty code to update (optional)")):
+    try:
+        task_id = task_manager.create_task()
+
+        thread = threading.Thread(target=subjects_update_task, args=(faculty, task_id), daemon=True)
         thread.start()
-        logger.info(f"Started background subject update job (faculty={faculty})")
-        return {"message": "Subject update started", "faculty": faculty}
+
+        logger.info(f"Started background subject update job (faculty={faculty}) as task {task_id}")
+        return TaskCreateResponse(
+            task_id=task_id,
+            status="pending",
+            message="Subject update started. Use /recommendations/status/{task_id} to check progress."
+        )
     except Exception as e:
         logger.exception(f"Failed to start subject update: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to start subject update: {str(e)}")
