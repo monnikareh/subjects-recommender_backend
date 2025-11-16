@@ -183,24 +183,19 @@ def generate_keywords_for_all_courses(batch_size: int = 100, faculty_filter: Opt
             courses = query.offset(offset).limit(batch_size).all()
             
             for course in courses:
-                try:
-
+                existing = getattr(course, "keywords", None)
+                if existing is None or (isinstance(existing, str) and existing.strip() == ""):
                     # Generate keywords
                     keywords = generate_keywords_for_course(course)
-                    
+
                     if keywords:
                         course.keywords = keywords
                         updated += 1
-                    
+
                     processed += 1
-                    
+
                     if processed % 50 == 0:
                         logger.info(f"Processed {processed}/{total_courses} courses")
-                        
-                except Exception as e:
-                    logger.error(f"Error processing course {course.course_code}: {e}")
-                    processed += 1
-                    continue
             
             # Commit batch
             db.commit()

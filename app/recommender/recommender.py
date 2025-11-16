@@ -388,7 +388,7 @@ def get_all_prereqs(course_code, graph, visited=None):
             visited |= get_all_prereqs(prereq, graph, visited)
     return visited
 
-def knapsack_recommendation(
+def generate_recommendations(
     current_credits,
     desired_targets,
     max_credits=30,
@@ -499,4 +499,8 @@ def knapsack_recommendation(
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
 
     chosen = [c for c in courses if pulp.value(x[c.id]) == 1]
-    return chosen
+
+    # Sort chosen courses by their value (descending)
+    chosen_sorted = sorted(chosen, key=lambda c: values.get(c.id, 0), reverse=True)
+
+    return chosen_sorted

@@ -26,7 +26,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
 from app.recommender.recommender import (
     compute_targets,
-    knapsack_recommendation, get_available_categories, process_sentence_categories, remove_duplicit_cats
+    generate_recommendations, get_available_categories, process_sentence_categories, remove_duplicit_cats
 )
 from app.recommender.embedder import initialize_cache_with_all_courses
 from app.tshape_generator import tshape_generator
@@ -364,7 +364,7 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
 
         # Get recommendations using knapsack optimization
-        recommended_courses = knapsack_recommendation(
+        recommended_courses = generate_recommendations(
             current_credits=current_credits,
             desired_targets=targets,
             max_credits=request.max_credits,
@@ -376,6 +376,8 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             semantic_threshold=0.5,
             faculty=request.faculty
         )
+
+        print(recommended_courses)
 
         # Calculate total recommended credits
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
