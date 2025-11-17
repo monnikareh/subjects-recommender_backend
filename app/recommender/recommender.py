@@ -5,6 +5,7 @@ import sys
 
 import requests
 from openai import OpenAI
+from google import genai
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
@@ -98,13 +99,13 @@ def get_available_categories(faculty=None):
 
 def map_sentence_to_category(sentence_description, available_categories=None, faculty=None):
     """
-    Use LLM to map a sentence description to the most appropriate category
-    and generate additional semantic filters.
-    
+    Map a user's learning goal to the most appropriate category using Gemini first,
+    then fall back to the default LLM if Gemini fails.
+
     Args:
         sentence_description: Natural language description of what the user wants to learn
-        available_categories: List of available categories (if None, will fetch from database)
-    
+        available_categories: List of available categories (if None, fetch from database)
+
     Returns:
         dict: {
             'category': 'mapped_category_name',
@@ -114,11 +115,11 @@ def map_sentence_to_category(sentence_description, available_categories=None, fa
     try:
         if available_categories is None:
             available_categories = get_available_categories(faculty)
-        
+
         if not available_categories:
             logger.error("No categories available for mapping")
             return {'category': None, 'semantic_filter': sentence_description}
-        
+
         categories_text = "\n".join([f"- {cat}" for cat in available_categories])
         prompt = f"""You are an expert in university course categorization. Your task is to map a user's learning goal to the most appropriate course category and generate a refined description for semantic matching.
 
@@ -127,39 +128,42 @@ Available categories:
 
 User's learning goal: "{sentence_description}"
 
-Please analyze the user's goal and:
-1. Select the most appropriate category from the list above
-2. Generate a refined, specific description that would be good for semantic matching with course content
-
 Respond ONLY with valid JSON in this exact format:
-{{"category": "exact_category_name_from_list", "semantic_filter": "refined_description_for_semantic_matching"}}
+{{"category": "exact_category_name_from_list", "semantic_filter": "refined_description_for_semantic_matching"}}"""
 
-Examples:
-- Input: "Programming in C# language" 
-  Output: {{"category": "Programming & Languages", "semantic_filter": "C# programming, .NET development, object-oriented programming"}}
+        try:
+            client = genai.Client()
+            response = client.models.generate_content(
+                model="gemini-2.5-flash-lite",
+                contents=prompt,
+            )
+            content = response.text.strip()
 
-- Input: "I want to learn about machine learning algorithms"
-  Output: {{"category": "Machine Learning & AI", "semantic_filter": "machine learning algorithms, supervised learning, unsupervised learning, neural networks"}}
+            content = re.sub(r'^```(?:json)?\s*', '', content)
+            content = re.sub(r'\s*```$', '', content)
 
-IMPORTANT: 
-- Always pick one category
-- Respond with ONLY the JSON object, no additional text
-- The category must exactly match one from the list above
-- Do not include any explanations or additional text outside the JSON"""
+            result = json.loads(content)
+            if 'category' in result and 'semantic_filter' in result:
+                if result['category'] in available_categories:
+                    logger.info(f"Successfully mapped '{sentence_description}' to category '{result['category']}'")
+                    return result
+        except Exception as gemini_error:
+            logger.warning(f"Gemini request failed ({gemini_error}), falling back to default LLM")
 
         client = OpenAI(
             base_url="https://chat.ai.e-infra.cz/api",
-            api_key=os.getenv("E_INFRA_API_TOKEN"))
+            api_key=os.getenv("E_INFRA_API_TOKEN")
+        )
         response = client.chat.completions.create(
             model='deepseek-r1',
             messages=[
-                {"role": "system", "content": "You are an expert in computer science course categorization. Always respond with valid JSON."},
+                {"role": "system",
+                 "content": "You are an expert in computer science course categorization. Always respond with valid JSON."},
                 {"role": "user", "content": prompt}
             ],
             temperature=0.1,
             max_tokens=1000
         )
-
         msg = response.choices[0].message
         raw_text = msg.content or msg.reasoning_content
 
@@ -168,35 +172,25 @@ IMPORTANT:
             return {'category': None, 'semantic_filter': sentence_description}
 
         match = re.search(r'\{.*?\}', raw_text, re.DOTALL)
-        if not match:
-            logger.warning("No JSON found in LLM response, using fallback")
-            return {'category': None, 'semantic_filter': sentence_description}
-        
-        try:
-            result = json.loads(match.group(0))
-            if 'category' in result and 'semantic_filter' in result:
-                if result['category'] in available_categories:
-                    logger.info(f"Successfully mapped '{sentence_description}' to category '{result['category']}'")
-                    return result
-                else:
-                    logger.warning(f"LLM returned invalid category '{result['category']}', using fallback")
-            else:
-                logger.warning("LLM response missing required fields, using fallback")
-        except json.JSONDecodeError as e:
-            logger.warning(f"Failed to parse LLM JSON response: {e}, using fallback")
-        
-        logger.warning(f"Using fallback mapping for '{sentence_description}'")
-        return {
-            'category': None,
-            'semantic_filter': sentence_description
-        }
-        
+        if match:
+            try:
+                result = json.loads(match.group(0))
+                if 'category' in result and 'semantic_filter' in result:
+                    if result['category'] in available_categories:
+                        logger.info(
+                            f"Successfully mapped '{sentence_description}' to category '{result['category']}' using fallback LLM")
+                        return result
+                    else:
+                        logger.warning(f"LLM returned invalid category '{result['category']}', using fallback")
+            except json.JSONDecodeError as e:
+                logger.warning(f"Failed to parse LLM JSON response: {e}")
+
+        logger.warning(f"Using final fallback mapping for '{sentence_description}'")
+        return {'category': None, 'semantic_filter': sentence_description}
+
     except Exception as e:
         logger.error(f"Error in map_sentence_to_category: {e}")
-        return {
-            'category': None,
-            'semantic_filter': sentence_description
-        }
+        return {'category': None, 'semantic_filter': sentence_description}
 
 def process_sentence_categories(category_sentences_dict, available_categories=None, faculty=None):
     """
