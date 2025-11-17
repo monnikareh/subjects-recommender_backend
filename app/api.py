@@ -398,7 +398,6 @@ async def create_recommendation_task(request: RecommendationRequest, db: Session
     - Breadth categories (areas of general knowledge) - can be provided as category names or sentences
     - Current credits in each category
     - Study type and field preferences
-    - Prerequisites and completed courses
 
     You can use either:
     - Traditional approach: depth_categories and breadth_categories with exact category names

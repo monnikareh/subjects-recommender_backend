@@ -241,7 +241,7 @@ def filter_and_score_courses(
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
-    prerequisites, and marginal gain towards targets.
+    and marginal gain towards targets.
     """
 
     filtered_courses = []
@@ -365,29 +365,6 @@ def remove_duplicit_cats(depth_categories, breadth_categories):
 
     return depth_categories, breadth_categories
 
-def build_prereq_graph(courses):
-    """Build graph: course_code -> list of prereq codes."""
-    graph = defaultdict(list)
-    for c in courses:
-        if c.prerequisites:
-            prereq_ids = {p.strip() for p in c.prerequisites.split(",")}
-            for prereq in prereq_ids:
-                graph[c.course_code].append(prereq)
-    return graph
-
-
-def get_all_prereqs(course_code, graph, visited=None):
-    """Recursively collect all prerequisites for a course."""
-    if visited is None:
-        visited = set()
-    if course_code not in graph:
-        return set()
-    for prereq in graph[course_code]:
-        if prereq not in visited:
-            visited.add(prereq)
-            visited |= get_all_prereqs(prereq, graph, visited)
-    return visited
-
 def generate_recommendations(
     current_credits,
     desired_targets,
@@ -467,33 +444,6 @@ def generate_recommendations(
                 print(f"  - {course.course_code}: {course.course_name}")
             else:
                 print(f"  - {course.course_code}: NOT AVAILABLE (filtered out)")
-
-    # --- Step 4: prerequisite constraints ---
-    graph = build_prereq_graph(courses)
-    added_prereqs = []
-
-    for c in courses:
-        if not c.prerequisites:
-            continue
-        prereq_text = c.prerequisites.strip()
-        if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
-            continue
-
-        all_prereqs = get_all_prereqs(c.course_code, graph)
-        for prereq_code in all_prereqs:
-            if prereq_code in completed_courses:
-                continue
-            prereq_course = next((pc for pc in courses if pc.course_code == prereq_code), None)
-            if prereq_course:
-                prob += x[c.id] <= x[prereq_course.id]
-                added_prereqs.append((c.course_code, prereq_code))
-
-    if added_prereqs:
-        print(f"Added {len(added_prereqs)} prerequisite constraints:")
-        for course, prereq in added_prereqs:
-            print(f"  - {course} requires {prereq}")
-    else:
-        print("No prerequisite constraints were added.")
 
     # --- Step 5: solve ---
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
