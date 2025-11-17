@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import sys
 
 import requests
@@ -119,7 +120,6 @@ def map_sentence_to_category(sentence_description, available_categories=None, fa
             return {'category': None, 'semantic_filter': sentence_description}
         
         categories_text = "\n".join([f"- {cat}" for cat in available_categories])
-        
         prompt = f"""You are an expert in university course categorization. Your task is to map a user's learning goal to the most appropriate course category and generate a refined description for semantic matching.
 
 Available categories:
@@ -142,6 +142,7 @@ Examples:
   Output: {{"category": "Machine Learning & AI", "semantic_filter": "machine learning algorithms, supervised learning, unsupervised learning, neural networks"}}
 
 IMPORTANT: 
+- Always pick one category
 - Respond with ONLY the JSON object, no additional text
 - The category must exactly match one from the list above
 - Do not include any explanations or additional text outside the JSON"""
@@ -156,15 +157,23 @@ IMPORTANT:
                 {"role": "user", "content": prompt}
             ],
             temperature=0.1,
-            max_tokens=500
+            max_tokens=1000
         )
-        
-        # Parse the response
-        content = response.choices[0].message.content.strip()
-        logger.info(f"LLM response for '{sentence_description}': {content}")
+
+        msg = response.choices[0].message
+        raw_text = msg.content or msg.reasoning_content
+
+        if not raw_text:
+            logger.warning("LLM returned empty response, using fallback")
+            return {'category': None, 'semantic_filter': sentence_description}
+
+        match = re.search(r'\{.*?\}', raw_text, re.DOTALL)
+        if not match:
+            logger.warning("No JSON found in LLM response, using fallback")
+            return {'category': None, 'semantic_filter': sentence_description}
         
         try:
-            result = json.loads(content)
+            result = json.loads(match.group(0))
             if 'category' in result and 'semantic_filter' in result:
                 if result['category'] in available_categories:
                     logger.info(f"Successfully mapped '{sentence_description}' to category '{result['category']}'")
