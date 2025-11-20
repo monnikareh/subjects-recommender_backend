@@ -14,34 +14,20 @@ from app.db.models import Course
 from app.logger_definition import logger
 
 
-def find_course_in_database(course_name: str, database_courses: List[Course]) -> Optional[Course]:
+def find_course_in_database(course_code: str, database_courses: List[Course]) -> Optional[Course]:
     """
     Find a course in the database by matching course names.
     
     Args:
-        course_name: Course name from PDF (e.g., "IA011 Introduction to Algorithms")
+        course_code: Course code from PDF (e.g., "IA011")
         database_courses: List of Course objects from database
         
     Returns:
         Matching Course object or None if not found
     """
-    course_code_match = re.search(r'^([A-Z]+\d+[A-Za-z]*)', course_name.strip())
-    if not course_code_match:
-        return None
-    
-    course_code = course_code_match.group(1)
 
-    # Try exact match first
     for course in database_courses:
         if course.course_code == course_code:
-            return course
-    
-    # Try partial match on course name
-    course_name_clean = course_name.lower().strip()
-    for course in database_courses:
-        if course.course_name and course_name_clean in course.course_name.lower():
-            return course
-        if course.course_name_en and course_name_clean in course.course_name_en.lower():
             return course
     
     return None
@@ -65,8 +51,9 @@ def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[C
     
     for _, row in df.iterrows():
         subject_name = row['Subject']
-        matched_course = find_course_in_database(subject_name, database_courses)
-        
+        course_code = subject_name.split()[0] if (len(subject_name.split()) > 0) else ""
+        matched_course = find_course_in_database(course_code, database_courses)
+
         if matched_course and matched_course.category:
             categories.append(matched_course.category)
             matched_courses.append(matched_course.course_code)
