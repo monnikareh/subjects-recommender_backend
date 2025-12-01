@@ -102,7 +102,6 @@ Constraints:
             response_format={"type": "json_object"},
         )
 
-        print(completion)
         content = completion.choices[0].message.content.strip()
         json_text = content
         if not (json_text.startswith("{") and json_text.endswith("}")):
@@ -130,7 +129,7 @@ def load_bertopic_categories(faculty: Optional[str] = None) -> List[str]:
     Load all categories and keep only those that start with a number - those are generated from bert topic.
     """
     categories = get_available_categories(faculty=faculty)
-    numeric_categories = [c for c in categories if c and c[0].isdigit()]
+    numeric_categories = [c for c in categories if c and (c[0].isdigit() or c[0] =='-')]
     numeric_categories = sorted(set(numeric_categories))
     logger.info(
         f"Loaded {len(categories)} total categories, {len(numeric_categories)} starting with a number (faculty={faculty})."

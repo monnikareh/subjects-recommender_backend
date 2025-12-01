@@ -122,8 +122,6 @@ class BERTopicCategorizer:
             "Information & Society",
             "Project Management",
             "Research & Academic",
-
-            "Other"
         ]
     
     def _initialize_models(self):
@@ -554,3 +552,5 @@ def categorize_other_faculties():
 
         except Exception as e:
             logger.error(f"Failed to process faculty {faculty}: {e}")
+
+categorize_other_faculties()
