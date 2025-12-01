@@ -5,235 +5,32 @@ import threading
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import List, Optional, Dict, Union
+from typing import List, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 from sqlalchemy.orm import Session
+import pandas as pd
 
+from app.api_models import TShapeResponse, TShapeRequest, CategoryInfo, RecommendationResponse, RecommendationRequest, \
+    CourseResponse, RoleTemplates, RoleCategory, FeedbackResponse, FeedbackCreate, TaskStatusResponse, TaskCreateResponse
+from app.task_manager import task_manager
 from app.logger_definition import logger
 from app.db.database import SessionLocal, get_courses_from_database, create_tables
 from app.db.models import Course, Feedback
-from app.subjects_update.update_subjects import update_subjects
+from app.courses_update.update_subjects import update_subjects
+import json
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
 from app.recommender.recommender import (
     compute_targets,
-    knapsack_recommendation, get_available_categories, process_sentence_categories, remove_duplicit_cats
+    generate_recommendations, get_available_categories, process_sentence_categories, remove_duplicit_cats
 )
 from app.recommender.embedder import initialize_cache_with_all_courses
-
-class CourseResponse(BaseModel):
-    id: int
-    course_code: str
-    course_code_without_faculty: Optional[str]
-    faculty: Optional[str]
-    course_name: str
-    course_name_en: Optional[str]
-    course_name_en_short: Optional[str]
-    teaching_language: Optional[str]
-    semester: Optional[str]
-    credits: Optional[int]
-    credits_count: Optional[int]
-    credits_study: Optional[str]
-    completion: Optional[str]
-    
-    # Course management
-    guarantor: Optional[str]
-    guarantor_department: Optional[str]
-    faculty_inclusion: Optional[str]
-    supplier_workplace: Optional[str]
-    contact_person: Optional[str]
-    teachers: Optional[str]
-    teacher_info: Optional[str]
-    semester_count: Optional[str]
-    
-    # Prerequisites and requirements
-    prerequisites: Optional[str]
-    prerequisites_text: Optional[str]
-    prerequisites_text_en: Optional[str]
-    max_limit: Optional[str]
-    max_limit_notes: Optional[str]
-    
-    # Study information
-    fields_of_study: Optional[str]
-    study_form: Optional[str]
-    study_type: Optional[str]
-    
-    # Course scope and schedule
-    scope_1: Optional[str]
-    scope: Optional[str]
-    schedule: Optional[str]
-    schedule_notes: Optional[str]
-    is_listed: Optional[str]
-    is_offered: Optional[str]
-    schedule_details: Optional[str]
-    availability: Optional[str]
-    
-    # Course attributes and goals
-    attributes: Optional[str]
-    attribute_abbreviation: Optional[str]
-    goals: Optional[str]
-    goals_en: Optional[str]
-    outline: Optional[str]
-    outline_en: Optional[str]
-    
-    # Evaluation and teaching methods
-    evaluation_methods: Optional[str]
-    evaluation_methods_en: Optional[str]
-    teaching_methods: Optional[str]
-    teaching_methods_en: Optional[str]
-    learning_outcomes: Optional[str]
-    learning_outcomes_en: Optional[str]
-    
-    # Additional information
-    syllabus: Optional[str]
-    offer_outside_fields: Optional[str]
-    notes: Optional[str]
-    follow_up: Optional[str]
-    
-    # Registration and enrollment statistics
-    registered_count: Optional[int]
-    registered_only_count: Optional[int]
-    enrolled_count: Optional[int]
-    enrolled_form_count: Optional[int]
-    enrolled_only_count: Optional[int]
-    successful_count: Optional[int]
-    recognized_count: Optional[int]
-    average_grade: Optional[float]
-    
-    # Grade distribution
-    grade_a_count: Optional[int]
-    grade_b_count: Optional[int]
-    grade_c_count: Optional[int]
-    grade_d_count: Optional[int]
-    grade_e_count: Optional[int]
-    grade_f_count: Optional[int]
-    grade_p_count: Optional[int]
-    grade_n_count: Optional[int]
-    grade_m_count: Optional[int]
-    grade_z_count: Optional[int]
-    
-    # Additional statistics
-    exam_count: Optional[int]
-    semester_group_enrolled: Optional[int]
-    math_faculty_registered: Optional[int]
-    math_faculty_enrolled: Optional[int]
-    math_faculty_successful: Optional[int]
-    foreign_faculty_registered: Optional[int]
-    foreign_faculty_enrolled: Optional[int]
-    foreign_faculty_successful: Optional[int]
-    faculty_registered: Optional[int]
-    faculty_enrolled: Optional[int]
-    faculty_successful: Optional[int]
-    mo_successful: Optional[int]
-    co_successful: Optional[int]
-    category: Optional[str]
-    keywords: Optional[str]
-    
-    # Additional metadata
-    survey_cancelled: Optional[str]
-    gender_publication: Optional[str]
-
-    class Config:
-        from_attributes = True
-
-class CourseSearch(BaseModel):
-    query: str
-    faculty: Optional[str] = None
-    semester: Optional[str] = None
-    min_credits: Optional[int] = None
-    max_credits: Optional[int] = None
-
-# T-shape analysis models
-class SubjectData(BaseModel):
-    name: str
-    description: Optional[str] = None
-    credits: int
-
-class TShapeRequest(BaseModel):
-    subjects: List[SubjectData]
-    faculty_filter: Optional[str] = None
-    min_percentage: Optional[float] = None  # None means use dynamic threshold
-
-class CategoryInfo(BaseModel):
-    name: str
-    percentage: float
-    credits: int
-    is_depth: bool
-
-class TShapeResponse(BaseModel):
-    depth: float
-    breadth: int
-    depth_categories: List[str]
-    breadth_categories: List[str]
-    category_percentages: Dict[str, float]
-    all_categories: List[CategoryInfo]
-    threshold_used: float
-    matched_subjects: int
-    unmatched_subjects: int
-    total_subjects: int
-    total_credits: int
-    database_courses_used: int
-
-# Simple recommendation models
-class RecommendationRequest(BaseModel):
-    depth_categories: Optional[List[str]] = None
-    breadth_categories: Optional[List[str]] = None
-    depth_sentences: Optional[Union[List[str], Dict[int, str]]] = None  # New: sentence-based depth categories (list or dict)
-    breadth_sentences: Optional[Union[List[str], Dict[int, str]]] = None  # New: sentence-based breadth categories (list or dict)
-    current_credits: Optional[Dict[str, int]] = None
-    max_credits: int = 30
-    max_depth_cats: int = 4
-    study_type: Optional[str] = None
-    fields_of_study: Optional[List[str]] = None
-    completed_courses: Optional[List[str]] = None
-    faculty: Optional[str] = None
-    category_target_texts: Optional[Dict[str, str]] = None
-    semantic_mode: Optional[str] = "mandatory"  # Add semantic mode parameter
-    semantic_threshold: Optional[float] = 0.6  # Add semantic threshold parameter
-
-class RecommendationResponse(BaseModel):
-    recommended_courses: List[CourseResponse]
-    targets: Dict[str, int]
-    total_credits: int
-    total_recommended_credits: int
-    depth_categories: List[str]
-    breadth_categories: List[str]
-    max_credits: int
-
-class SemanticScore(BaseModel):
-    tshape_score: float
-    custom_score: float
-    enhanced_score: float
-    semantic_score: float
-    hybrid_score: float
-
-# Role templates models
-class RoleCategory(BaseModel):
-    name: str
-    description: str
-
-class RoleTemplates(BaseModel):
-    role: str
-    depth_categories: List[RoleCategory]
-    breadth_categories: List[RoleCategory]
-
-class FeedbackCreate(BaseModel):
-    text: str
-
-class FeedbackResponse(BaseModel):
-    id: int
-    text: str
-    created_at: str
-    updated_at: str
-
-    class Config:
-        from_attributes = True
+from app.tshape_generator import tshape_generator
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -405,7 +202,6 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
     the T-shape profile by categorizing subjects using the database categories.
     """
     try:
-        import tshape_generator
 
         # Load courses from database
         logger.info("Loading courses from database for T-shape analysis")
@@ -418,7 +214,6 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         if not database_courses:
                 raise HTTPException(status_code=500, detail="No courses found in database")
 
-        import pandas as pd
         subjects_data = []
         for subject in request.subjects:
             subjects_data.append({
@@ -491,26 +286,12 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"T-shape analysis failed: {str(e)}")
 
 
-@app.post("/recommendations/simple", response_model=RecommendationResponse)
-async def get_simple_recommendations(request: RecommendationRequest, db: Session = Depends(get_db)):
-    """
-    Get course recommendations using the simple knapsack-based recommender.
-
-    This endpoint uses a T-shape approach to recommend courses based on:
-    - Depth categories (areas of specialization) - can be provided as category names or sentences
-    - Breadth categories (areas of general knowledge) - can be provided as category names or sentences
-    - Current credits in each category
-    - Study type and field preferences
-    - Prerequisites and completed courses
-
-    You can use either:
-    - Traditional approach: depth_categories and breadth_categories with exact category names
-    - Sentence-based approach: depth_sentences and breadth_sentences with natural language descriptions
-    - Mixed approach: combine both methods
-    """
+def get_recommendations_task(request: RecommendationRequest, task_id: str):
     try:
+        task_manager.start_task(task_id)
+        
         logger.info(
-            f"Starting simple recommendation for {len(request.depth_categories)} depth and {len(request.breadth_categories)} breadth categories")
+            f"[Task {task_id}] Starting recommendation generation for {len(request.depth_categories or [])} depth and {len(request.breadth_categories or [])} breadth categories")
 
         # Set default current credits if not provided
         current_credits = request.current_credits or {}
@@ -526,10 +307,8 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             request.breadth_categories = []
 
         available_categories = get_available_categories(faculty=request.faculty)
-        # Process depth sentences if provided
         if request.depth_sentences:
-            logger.info("Processing depth sentences with LLM")
-            
+
             # Convert string keys to integers if needed
             if isinstance(request.depth_sentences, dict):
                 depth_sentences = {int(k): v for k, v in request.depth_sentences.items()}
@@ -570,7 +349,7 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
 
         # Get recommendations using knapsack optimization
-        recommended_courses = knapsack_recommendation(
+        recommended_courses = generate_recommendations(
             current_credits=current_credits,
             desired_targets=targets,
             max_credits=request.max_credits,
@@ -587,9 +366,9 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
 
         logger.info(
-            f"Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
+            f"[Task {task_id}] Generated {len(recommended_courses)} course recommendations with {total_recommended_credits} total credits")
 
-        return RecommendationResponse(
+        result = RecommendationResponse(
             recommended_courses=recommended_courses,
             targets=targets,
             total_credits=request.max_credits,
@@ -598,10 +377,91 @@ async def get_simple_recommendations(request: RecommendationRequest, db: Session
             breadth_categories=breadth,
             max_credits=request.max_credits
         )
-
+        
+        task_manager.complete_task(task_id, result)
+        
     except Exception as e:
-        logger.error(f"Simple recommendation failed: {e}")
-        raise HTTPException(status_code=500, detail=f"Simple recommendation failed: {str(e)}")
+        logger.error(f"[Task {task_id}] Recommendation generation failed: {e}", exc_info=True)
+        task_manager.fail_task(task_id, str(e))
+
+
+@app.post("/recommendations/simple", response_model=TaskCreateResponse)
+async def create_recommendation_task(request: RecommendationRequest, db: Session = Depends(get_db)):
+    """
+    Create a background task to generate course recommendations.
+    
+    This endpoint immediately returns a task ID. Use the /recommendations/status/{task_id}
+    endpoint to check the status and retrieve results once the task is completed.
+
+    The recommendation uses a T-shape approach to recommend courses based on:
+    - Depth categories (areas of specialization) - can be provided as category names or sentences
+    - Breadth categories (areas of general knowledge) - can be provided as category names or sentences
+    - Current credits in each category
+    - Study type and field preferences
+
+    You can use either:
+    - Traditional approach: depth_categories and breadth_categories with exact category names
+    - Sentence-based approach: depth_sentences and breadth_sentences with natural language descriptions
+    - Mixed approach: combine both methods
+    """
+    try:
+        # Create a new task
+        task_id = task_manager.create_task()
+        
+        # Start the recommendation generation in a background thread
+        thread = threading.Thread(
+            target=get_recommendations_task,
+            args=(request, task_id),
+            daemon=True
+        )
+        thread.start()
+        
+        logger.info(f"Created recommendation task {task_id}")
+        
+        return TaskCreateResponse(
+            task_id=task_id,
+            status="pending",
+            message="Recommendation task created successfully."
+        )
+        
+    except Exception as e:
+        logger.error(f"Failed to create recommendation task: {e}")
+        raise HTTPException(status_code=500, detail=f"Failed to create recommendation task: {str(e)}")
+
+
+@app.get("/recommendations/status/{task_id}", response_model=TaskStatusResponse)
+async def get_recommendation_status(task_id: str):
+    """
+    Get the status and result of a recommendation task.
+    
+    Returns:
+    - status: "pending", "running", "completed", or "failed"
+    - result: The RecommendationResponse when status is "completed"
+    - error: Error message when status is "failed"
+    """
+    task = task_manager.get_task(task_id)
+    
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    
+    task_dict = task.to_dict()
+    
+    return TaskStatusResponse(
+        task_id=task_dict["task_id"],
+        status=task_dict["status"],
+        created_at=task_dict["created_at"],
+        started_at=task_dict["started_at"],
+        completed_at=task_dict["completed_at"],
+        error=task_dict["error"],
+        result=task_dict["result"]
+    )
+
+@app.post("/cancel/{task_id}")
+async def cancel_task(task_id: str):
+    ok = task_manager.cancel_task(task_id)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    return {"success": True, "message": f"Cancellation requested for {task_id}"}
 
 @app.get("/")
 async def root():
@@ -619,11 +479,13 @@ async def root():
             "course_by_code": "/courses/{course_code}",
             "tshape_analyze": "/tshape/analyze",
             "simple_recommendations": "/recommendations/simple",
+            "recommendation_status": "/recommendations/status/{task_id}",
             "scheduler_status": "/scheduler/status",
             "trigger_cleanup": "/scheduler/trigger-cleanup",
             "trigger_cache_refresh": "/scheduler/trigger-cache-refresh",
             "feedback": "/feedback",
-            "feedback_by_id": "/feedback/{feedback_id}"
+            "feedback_by_id": "/feedback/{feedback_id}",
+            "task_cancellation": "/cancel/{task_id}",
         }
     }
 
@@ -791,11 +653,9 @@ async def get_role_templates():
     the role name (from filename) along with their depth and breadth categories.
     """
     try:
-        import json
-        from pathlib import Path
         
         # Path to the tshape_templates folder
-        templates_path = Path("app/t-shape_generator/tshape_templates")
+        templates_path = Path("app/tshape_generator/tshape_templates")
         
         if not templates_path.exists():
             raise HTTPException(status_code=404, detail="Templates folder not found")
@@ -985,21 +845,43 @@ async def get_feedback_by_id(feedback_id: int, db: Session = Depends(get_db)):
         logger.error(f"Failed to retrieve feedback {feedback_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to retrieve feedback: {str(e)}")
 
-@app.post("/subjects/update")
-async def subjects_update_endpoint(
-    faculty: Optional[str] = Query(None, description="Faculty code to update (optional)"),
-):
-    """
-    Trigger subjects update job.
-
-    - Query params:
-      - faculty (optional): only update this faculty
-    """
+def subjects_update_task(faculty: Optional[str], task_id: str):
     try:
-        thread = threading.Thread(target=update_subjects, args=(faculty,), daemon=True)
+        task_manager.start_task(task_id)
+        logger.info(f"[Task {task_id}] Starting subjects update for faculty={faculty}")
+
+        def check_cancel() -> bool:
+            t = task_manager.get_task(task_id)
+            return bool(t and getattr(t, "cancelled", False))
+
+        update_subjects(faculty=faculty, check_cancel=check_cancel)
+
+        logger.info(f"[Task {task_id}] Subjects update finished")
+        task_manager.complete_task(task_id, {"message": "Subjects update completed", "faculty": faculty})
+
+    except Exception as e:
+        if 'cancel' in str(e).lower():
+            logger.info(f"[Task {task_id}] Cancelled by user")
+            task_manager.fail_task(task_id, "Cancelled by user")
+            return
+
+        logger.exception(f"[Task {task_id}] Subjects update failed: {e}")
+        task_manager.fail_task(task_id, str(e))
+
+@app.post("/subjects/update", response_model=TaskCreateResponse)
+async def subjects_update_endpoint(faculty: Optional[str] = Query(None, description="Faculty code to update (optional)")):
+    try:
+        task_id = task_manager.create_task()
+
+        thread = threading.Thread(target=subjects_update_task, args=(faculty, task_id), daemon=True)
         thread.start()
-        logger.info(f"Started background subject update job (faculty={faculty})")
-        return {"message": "Subject update started", "faculty": faculty}
+
+        logger.info(f"Started background subject update job (faculty={faculty}) as task {task_id}")
+        return TaskCreateResponse(
+            task_id=task_id,
+            status="pending",
+            message="Subject update started. Use /recommendations/status/{task_id} to check progress."
+        )
     except Exception as e:
         logger.exception(f"Failed to start subject update: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to start subject update: {str(e)}")

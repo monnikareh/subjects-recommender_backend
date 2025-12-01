@@ -19,15 +19,7 @@ from app.db.models import Course
 from app.db.database import SessionLocal
 from app.logger_definition import logger
 
-try:
-    nlp = spacy.load("en_core_web_sm")
-    logger.info("Loaded Czech spaCy model: cs_core_news_sm")
-except OSError:
-    logger.error("No spaCy model found. Please install a model:")
-    logger.error("python -m spacy download cs_core_news_sm")
-    logger.error("or")
-    logger.error("python -m spacy download en_core_web_sm")
-    sys.exit(1)
+nlp = spacy.load("en_core_web_sm")
 
 def clean_text(text: str) -> str:
     """Clean and preprocess text for keyword extraction."""
@@ -56,7 +48,7 @@ def extract_keywords_from_text(text: str, max_keywords: int = 20) -> List[str]:
     
     for ent in doc.ents:
         if ent.label_ in ['PERSON', 'ORG', 'GPE', 'EVENT', 'WORK_OF_ART', 'LAW', 'LANGUAGE']:
-            if len(ent.text.strip()) > 2 and len(ent.text.strip()) < 50:
+            if 2 < len(ent.text.strip()) < 50:
                 keywords.add(ent.text.strip().lower())
     
     for token in doc:
@@ -76,13 +68,11 @@ def extract_keywords_from_text(text: str, max_keywords: int = 20) -> List[str]:
             keywords.add(token.lemma_.lower())
     
     for chunk in doc.noun_chunks:
-        if (len(chunk.text.split()) <= 3 and 
-            len(chunk.text.strip()) > 3 and
+        if (len(chunk.text.split()) <= 3 < len(chunk.text.strip()) and
             not any(token.is_stop for token in chunk) and
             not chunk.text.isdigit()):
             keywords.add(chunk.text.strip().lower())
     
-    # Filter out very common words and short terms
     common_words = {
         'předmět', 'course', 'kurz', 'studium', 'student', 'studentka', 'studentů', 'studentek',
         'výuka', 'teaching', 'učení', 'learning', 'studijní', 'study', 'akademický', 'academic',
@@ -193,24 +183,19 @@ def generate_keywords_for_all_courses(batch_size: int = 100, faculty_filter: Opt
             courses = query.offset(offset).limit(batch_size).all()
             
             for course in courses:
-                try:
-
+                existing = getattr(course, "keywords", None)
+                if existing is None or (isinstance(existing, str) and existing.strip() == ""):
                     # Generate keywords
                     keywords = generate_keywords_for_course(course)
-                    
+
                     if keywords:
                         course.keywords = keywords
                         updated += 1
-                    
+
                     processed += 1
-                    
+
                     if processed % 50 == 0:
                         logger.info(f"Processed {processed}/{total_courses} courses")
-                        
-                except Exception as e:
-                    logger.error(f"Error processing course {course.course_code}: {e}")
-                    processed += 1
-                    continue
             
             # Commit batch
             db.commit()

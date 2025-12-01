@@ -1,10 +1,12 @@
-from typing import List, Any, Optional, Tuple
+from typing import List, Any, Optional
 
 import faiss
 import numpy as np
 from sentence_transformers import SentenceTransformer
 
 from app.logger_definition import logger
+import pickle
+import os
 
 
 class CourseEmbeddingManager:
@@ -68,7 +70,7 @@ class CourseEmbeddingManager:
             self.embeddings = self.embedding_model.encode(self.course_texts, show_progress_bar=True)
 
         dimension = self.embeddings.shape[1]
-        self.index = faiss.IndexFlatIP(dimension)  # Inner product for cosine similarity
+        self.index = faiss.IndexFlatIP(dimension)
 
         faiss.normalize_L2(self.embeddings)
         self.index.add(self.embeddings)
@@ -130,23 +132,6 @@ class CourseEmbeddingManager:
         
         return False
 
-    def search_similar_courses(self, query: str, k: int = 10) -> List[Tuple[int, float]]:
-        """Search for courses similar to the query text."""
-        if self.index is None:
-            raise ValueError("Index not built. Call build_embeddings_index first.")
-
-        query_embedding = self.embedding_model.encode([query])
-        faiss.normalize_L2(query_embedding)
-
-        scores, indices = self.index.search(query_embedding, k)
-
-        results = []
-        for i, (score, idx) in enumerate(zip(scores[0], indices[0])):
-            if idx < len(self.course_ids):  # Valid index
-                results.append((self.course_ids[idx], float(score)))
-
-        return results
-
     def get_course_embedding(self, course_id: int) -> Optional[np.ndarray]:
         """Get embedding for a specific course."""
         if self.index is None:
@@ -161,9 +146,6 @@ class CourseEmbeddingManager:
     def save_index(self) -> None:
         """Save FAISS index and metadata to disk."""
         try:
-            import os
-            import pickle
-            
             if self.index is not None:
                 faiss.write_index(self.index, self.index_path)
                 logger.info(f"Saved FAISS index to {self.index_path}")
@@ -188,8 +170,6 @@ class CourseEmbeddingManager:
     def load_index(self) -> bool:
         """Load FAISS index and metadata from disk."""
         try:
-            import os
-            import pickle
             
             if not (os.path.exists(self.index_path) and os.path.exists(self.metadata_path)):
                 logger.info("No existing index found")
@@ -221,6 +201,44 @@ class CourseEmbeddingManager:
         """Check if index is loaded and ready."""
         return self.index is not None and len(self.course_ids) > 0
 
+    def compute_semantic_similarity(self, course_text: str, interest_text: str, course_id: int = None) -> float:
+        """Compute semantic similarity between course text and interest text with smart caching.
+
+        Args:
+            course_text: The course text to compare
+            interest_text: The interest/target text to compare against
+            course_id: Optional course ID to check for pre-computed embeddings
+
+        Returns:
+            Cosine similarity score between 0 and 1
+        """
+
+        # Try to use cached course embedding first (if available and valid)
+        course_embedding = None
+        if (course_id is not None and
+                self.is_index_loaded() and
+                course_id in self.course_ids):
+
+            try:
+                course_embedding = self.get_course_embedding(course_id)
+                if course_embedding.ndim == 1:
+                    course_embedding = course_embedding.reshape(1, -1)
+                if course_embedding.dtype != np.float32:
+                    course_embedding = course_embedding.astype(np.float32)
+                logger.debug(f"Using cached embedding for course {course_id}")
+            except Exception as e:
+                logger.warning(f"Failed to get cached embedding for course {course_id}: {e}")
+                course_embedding = None
+
+        if course_embedding is None:
+            course_embedding = self.embedding_model.encode([course_text], normalize_embeddings=True)
+            logger.debug(f"Computed real-time embedding for course {course_id}")
+
+        interest_embedding = self.embedding_model.encode([interest_text], normalize_embeddings=True)
+
+        similarity_tensor = self.embedding_model.similarity_pairwise(course_embedding, interest_embedding)
+        similarity_score = float(similarity_tensor.item())
+        return similarity_score
 
 # Global embedding manager instance
 _embedding_manager = None
@@ -246,71 +264,3 @@ def initialize_cache_with_all_courses(courses: List[Any], force_rebuild: bool = 
         logger.info("Using existing fresh cache")
     
     logger.info(f"Cache ready with {len(embedding_manager.course_ids)} courses")
-
-
-def compute_semantic_similarity(course_text: str, interest_text: str, course_id: int = None) -> float:
-    """Compute semantic similarity between course text and interest text with smart caching.
-    
-    Args:
-        course_text: The course text to compare
-        interest_text: The interest/target text to compare against
-        course_id: Optional course ID to check for pre-computed embeddings
-    
-    Returns:
-        Cosine similarity score between 0 and 1
-    """
-    # Use the global embedding manager to avoid reloading the model
-    embedding_manager = get_embedding_manager()
-
-    # Try to use cached course embedding first (if available and valid)
-    course_embedding = None
-    if (course_id is not None and 
-        embedding_manager.is_index_loaded() and 
-        course_id in embedding_manager.course_ids):
-        
-        try:
-            course_embedding = embedding_manager.get_course_embedding(course_id)
-            logger.debug(f"Using cached embedding for course {course_id}")
-        except Exception as e:
-            logger.warning(f"Failed to get cached embedding for course {course_id}: {e}")
-            course_embedding = None
-    
-    # Fallback to real-time computation if cached embedding not available
-    if course_embedding is None:
-        course_embedding = embedding_manager.embedding_model.encode([course_text])
-        # Normalize for cosine similarity
-        faiss.normalize_L2(course_embedding)
-        course_embedding = course_embedding[0]
-        logger.debug(f"Computed real-time embedding for course {course_id}")
-
-    interest_embedding = embedding_manager.embedding_model.encode([interest_text])
-    faiss.normalize_L2(interest_embedding)
-    interest_embedding = interest_embedding[0]
-
-    # Compute cosine similarity (both embeddings are normalized)
-    similarity = float(np.dot(course_embedding, interest_embedding))
-
-    return similarity
-
-
-def compute_semantic_similarities_batch(course_texts: List[str], interest_texts: List[str]) -> List[List[float]]:
-    """Compute semantic similarities between multiple course texts and interest texts in batch."""
-    embedding_manager = get_embedding_manager()
-
-    all_texts = course_texts + interest_texts
-    all_embeddings = embedding_manager.embedding_model.encode(all_texts)
-
-    course_embeddings = all_embeddings[:len(course_texts)]
-    interest_embeddings = all_embeddings[len(course_texts):]
-
-    similarities = []
-    for course_emb in course_embeddings:
-        course_similarities = []
-        for interest_emb in interest_embeddings:
-            similarity = np.dot(course_emb, interest_emb) / (
-                    np.linalg.norm(course_emb) * np.linalg.norm(interest_emb)
-            )
-            course_similarities.append(float(similarity))
-        similarities.append(course_similarities)
-
-    return similarities

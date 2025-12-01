@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recommender-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: recommender-api
+  template:
+    metadata:
+      labels:
+        app: recommender-api
+    spec:
+#      nodeSelector:
+#        nvidia.com/gpu.product: 'NVIDIA-A40'
+      securityContext:
+        runAsUser: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: recommender-api
+        image: cerit.io/xrehako1/recommender-api-image
+        imagePullPolicy: Always
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+        env:
+          - name: HOST
+            value: "0.0.0.0"
+          - name: PORT
+            value: "8000"
+          - name: DATABASE_URL
+            valueFrom:
+              secretKeyRef:
+                name: recommender-backend-db-url
+                key: DATABASE_URL
+          - name: ENVIRONMENT
+            value: "production"
+          - name: ISCREDS_COOKIE
+            valueFrom:
+              secretKeyRef:
+                name: recommender-backend-is
+                key: ISCREDS_COOKIE
+          - name: ISSESSION_ISCREDS_COOKIE
+            valueFrom:
+              secretKeyRef:
+                name: recommender-backend-is
+                key: ISSESSION_ISCREDS_COOKIE
+          - name: E_INFRA_API_TOKEN
+            valueFrom:
+              secretKeyRef:
+                name: recommender-backend-ai
+                key: E_INFRA_API_TOKEN
+          - name: GEMINI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: recommender-backend-ai
+                key: GEMINI_API_KEY
+          - name: OPENAI_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: recommender-backend-ai
+                key: OPENAI_API_KEY
+        ports:
+        - containerPort: 8000
+        resources:
+          requests:
+            memory: "12Gi"
+            cpu: "6"
+          limits:
+            memory: "16Gi"
+            cpu: "8"
+            nvidia.com/gpu: 1
+        volumeMounts:
+        - mountPath: /code/app/subjects_update/subject_generator/prezentator_outputs
+          name: recommender-api-prezentator
+        - mountPath: /.cache
+          name: recommender-api-tmp
+      volumes:
+      - name: recommender-api-tmp
+        persistentVolumeClaim:
+          claimName: recommender-api-pvc-tmp
+      - name: recommender-api-prezentator
+        persistentVolumeClaim:
+          claimName: recommender-api-pvc-app

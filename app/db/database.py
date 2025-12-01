@@ -1,7 +1,6 @@
 import os
-from typing import Optional, List, Any, Union
+from typing import Optional, List
 
-import pandas as pd
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text, inspect
 from sqlalchemy.orm import sessionmaker
@@ -176,38 +175,6 @@ def get_all_faculties() -> List[str]:
         return []
     finally:
         db.close()
-
-
-def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
-    """
-    Convert Course ORM objects to a Pandas DataFrame including all columns.
-
-    Args:
-        courses (List[Course]): List of Course ORM objects
-
-    Returns:
-        pd.DataFrame: DataFrame containing all course attributes
-    """
-    if not courses:
-        logger.warning("No courses provided to convert.")
-        return pd.DataFrame()
-
-    # Get all column names from SQLAlchemy model
-    mapper = inspect(Course)
-    column_names = [column.key for column in mapper.columns]
-
-    data = []
-    for course in courses:
-        row = {}
-        for col in column_names:
-            value = getattr(course, col)
-            # replace None with empty string to avoid NaN if you prefer
-            row[col] = value if value is not None else ""
-        data.append(row)
-
-    df = pd.DataFrame(data, columns=column_names)
-    logger.info(f"Converted {len(courses)} courses to DataFrame with {len(column_names)} columns")
-    return df
 
 def update_courses_in_database(courses_data: List[dict]) -> int:
     """

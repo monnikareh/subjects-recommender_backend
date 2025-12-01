@@ -1,23 +1,23 @@
 import json
 import os
+import re
 import sys
 
 import requests
 from openai import OpenAI
+from google import genai
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
 
-from app.recommender.embedder import get_embedding_manager, compute_semantic_similarity, \
-    initialize_cache_with_all_courses
+from app.recommender.embedder import get_embedding_manager, initialize_cache_with_all_courses
 from app.db.database import get_courses_from_database
 from collections import defaultdict
 
 from app.logger_definition import logger
 
-import numpy as np
-
+import pulp
 
 def get_available_models():
     """
@@ -99,13 +99,13 @@ def get_available_categories(faculty=None):
 
 def map_sentence_to_category(sentence_description, available_categories=None, faculty=None):
     """
-    Use LLM to map a sentence description to the most appropriate category
-    and generate additional semantic filters.
-    
+    Map a user's learning goal to the most appropriate category using Gemini first,
+    then fall back to the default LLM if Gemini fails.
+
     Args:
         sentence_description: Natural language description of what the user wants to learn
-        available_categories: List of available categories (if None, will fetch from database)
-    
+        available_categories: List of available categories (if None, fetch from database)
+
     Returns:
         dict: {
             'category': 'mapped_category_name',
@@ -115,13 +115,12 @@ def map_sentence_to_category(sentence_description, available_categories=None, fa
     try:
         if available_categories is None:
             available_categories = get_available_categories(faculty)
-        
+
         if not available_categories:
             logger.error("No categories available for mapping")
             return {'category': None, 'semantic_filter': sentence_description}
-        
+
         categories_text = "\n".join([f"- {cat}" for cat in available_categories])
-        
         prompt = f"""You are an expert in university course categorization. Your task is to map a user's learning goal to the most appropriate course category and generate a refined description for semantic matching.
 
 Available categories:
@@ -129,67 +128,69 @@ Available categories:
 
 User's learning goal: "{sentence_description}"
 
-Please analyze the user's goal and:
-1. Select the most appropriate category from the list above
-2. Generate a refined, specific description that would be good for semantic matching with course content
-
 Respond ONLY with valid JSON in this exact format:
-{{"category": "exact_category_name_from_list", "semantic_filter": "refined_description_for_semantic_matching"}}
+{{"category": "exact_category_name_from_list", "semantic_filter": "refined_description_for_semantic_matching"}}"""
 
-Examples:
-- Input: "Programming in C# language" 
-  Output: {{"category": "Programming & Languages", "semantic_filter": "C# programming, .NET development, object-oriented programming"}}
-
-- Input: "I want to learn about machine learning algorithms"
-  Output: {{"category": "Machine Learning & AI", "semantic_filter": "machine learning algorithms, supervised learning, unsupervised learning, neural networks"}}
-
-IMPORTANT: 
-- Respond with ONLY the JSON object, no additional text
-- The category must exactly match one from the list above
-- Do not include any explanations or additional text outside the JSON"""
-
-        client = OpenAI(
-            base_url="https://chat.ai.e-infra.cz/api",
-            api_key=os.getenv("E_INFRA_API_TOKEN"))
-        response = client.chat.completions.create(
-            model='deepseek-r1',
-            messages=[
-                {"role": "system", "content": "You are an expert in computer science course categorization. Always respond with valid JSON."},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.1,
-            max_tokens=500
-        )
-        
-        # Parse the response
-        content = response.choices[0].message.content.strip()
-        logger.info(f"LLM response for '{sentence_description}': {content}")
-        
         try:
+            client = genai.Client()
+            response = client.models.generate_content(
+                model="gemini-2.5-flash-lite",
+                contents=prompt,
+            )
+            content = response.text.strip()
+
+            content = re.sub(r'^```(?:json)?\s*', '', content)
+            content = re.sub(r'\s*```$', '', content)
+
             result = json.loads(content)
             if 'category' in result and 'semantic_filter' in result:
                 if result['category'] in available_categories:
                     logger.info(f"Successfully mapped '{sentence_description}' to category '{result['category']}'")
                     return result
-                else:
-                    logger.warning(f"LLM returned invalid category '{result['category']}', using fallback")
-            else:
-                logger.warning("LLM response missing required fields, using fallback")
-        except json.JSONDecodeError as e:
-            logger.warning(f"Failed to parse LLM JSON response: {e}, using fallback")
-        
-        logger.warning(f"Using fallback mapping for '{sentence_description}'")
-        return {
-            'category': None,
-            'semantic_filter': sentence_description
-        }
-        
+        except Exception as gemini_error:
+            logger.warning(f"Gemini request failed ({gemini_error}), falling back to default LLM")
+
+        client = OpenAI(
+            base_url="https://chat.ai.e-infra.cz/api",
+            api_key=os.getenv("E_INFRA_API_TOKEN")
+        )
+        response = client.chat.completions.create(
+            model='deepseek-r1',
+            messages=[
+                {"role": "system",
+                 "content": "You are an expert in computer science course categorization. Always respond with valid JSON."},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.1,
+            max_tokens=1000
+        )
+        msg = response.choices[0].message
+        raw_text = msg.content or msg.reasoning_content
+
+        if not raw_text:
+            logger.warning("LLM returned empty response, using fallback")
+            return {'category': None, 'semantic_filter': sentence_description}
+
+        match = re.search(r'\{.*?\}', raw_text, re.DOTALL)
+        if match:
+            try:
+                result = json.loads(match.group(0))
+                if 'category' in result and 'semantic_filter' in result:
+                    if result['category'] in available_categories:
+                        logger.info(
+                            f"Successfully mapped '{sentence_description}' to category '{result['category']}' using fallback LLM")
+                        return result
+                    else:
+                        logger.warning(f"LLM returned invalid category '{result['category']}', using fallback")
+            except json.JSONDecodeError as e:
+                logger.warning(f"Failed to parse LLM JSON response: {e}")
+
+        logger.warning(f"Using final fallback mapping for '{sentence_description}'")
+        return {'category': None, 'semantic_filter': sentence_description}
+
     except Exception as e:
         logger.error(f"Error in map_sentence_to_category: {e}")
-        return {
-            'category': None,
-            'semantic_filter': sentence_description
-        }
+        return {'category': None, 'semantic_filter': sentence_description}
 
 def process_sentence_categories(category_sentences_dict, available_categories=None, faculty=None):
     """
@@ -236,12 +237,6 @@ def process_sentence_categories(category_sentences_dict, available_categories=No
         'index_mapping': index_mapping
     }
 
-
-def cosine_similarity(a, b):
-    a, b = np.array(a), np.array(b)
-    return np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b))
-
-
 def filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=None, fields_of_study=None, target_filters=None,
@@ -249,94 +244,79 @@ def filter_and_score_courses(
 ):
     """
     Filter and score courses based on availability, study_type, fields_of_study,
-    prerequisites, and marginal gain towards targets.
+    and marginal gain towards targets.
     """
 
     filtered_courses = []
     scores = {}
     high_similarity_courses = []  # For mandatory mode
 
-    for c in courses:
-        if c.category not in desired_targets:
+    for course in courses:
+        if course.category not in desired_targets:
             continue
 
-        if c.semester not in ['podzim 2025', 'jaro 2026']:
+        if course.semester not in ['podzim 2025', 'jaro 2026']:
             continue
 
-        if study_type and c.study_type:
-            allowed_types = {s.strip().lower() for s in c.study_type.split(",")}
+        if study_type and course.study_type:
+            allowed_types = {s.strip().lower() for s in course.study_type.split(",")}
             if study_type.lower() not in allowed_types:
                 continue
 
-        if fields_of_study and c.fields_of_study:
-            allowed_fields = {s.strip() for s in c.fields_of_study.split(",")}
+        if fields_of_study and course.fields_of_study:
+            allowed_fields = {s.strip() for s in course.fields_of_study.split(",")}
             if not (set(fields_of_study) & allowed_fields):
                 continue
 
-        '''
-        if c.prerequisites:
-            #print(c.prerequisites)
-            prereq_text = c.prerequisites.strip()
-            if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
-                # For complex prerequisites, we'll skip the filtering for now
-                # TODO: Implement proper logical prerequisite parsing
-                pass
-            else:
-                # Simple comma-separated prerequisites
-                prereqs = {p.strip() for p in prereq_text.split(",") if p.strip()}
-                if prereqs and not prereqs.issubset(completed_courses):
-                    continue
-        '''
         # --- Scoring (objective contribution) ---
-        cat = c.category
-        need = max(0, desired_targets.get(cat, 0) - current_credits.get(cat, 0))
-        marginal_gain = min(c.credits or 0, need)
+        category = course.category
+        need = max(0, desired_targets.get(category, 0) - current_credits.get(category, 0))
+        marginal_gain = min(course.credits or 0, need)
 
         score = marginal_gain
 
         # Bonus for matching study_type
-        if study_type and c.study_type and study_type.lower() in c.study_type.lower():
+        if study_type and course.study_type and study_type.lower() in course.study_type.lower():
             score += 0.5
 
         # Bonus for matching fields_of_study
-        if fields_of_study and c.fields_of_study:
-            if set(fields_of_study) & {s.strip() for s in c.fields_of_study.split(",")}:
+        if fields_of_study and course.fields_of_study:
+            if set(fields_of_study) & {s.strip() for s in course.fields_of_study.split(",")}:
                 score += 0.5
 
         # --- semantic similarity bonus ---
-        if target_filters and cat in target_filters:
+        if target_filters and category in target_filters:
             # Get the target text for this specific category
-            target_texts = [t.strip() for t in target_filters[cat].split(";") if t.strip()]
+            target_texts = [t.strip() for t in target_filters[category].split(";") if t.strip()]
 
             try:
-                course_text = get_embedding_manager().create_course_text(c)
+                course_text = get_embedding_manager().create_course_text(course)
                 for target_text in target_texts:
-                    similarity = compute_semantic_similarity(course_text, target_text, course_id=c.id)
+                    similarity = get_embedding_manager().compute_semantic_similarity(course_text, target_text, course_id=course.id)
 
                     if semantic_mode == "marginal":
                         # Marginal Gain Scaling Mode: Multiply marginal gain by semantic similarity
                         score = score * (1 + similarity * 2)  # Scale factor based on similarity
                         print(
-                            f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f}, scaled_score={score:.2f}")
+                            f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f}, scaled_score={score:.2f}")
 
                     elif semantic_mode == "mandatory":
                         # Mandatory High-Similarity Courses Mode: Mark high-similarity courses as mandatory
                         if similarity >= semantic_threshold:
-                            high_similarity_courses.append(c)
+                            high_similarity_courses.append(course)
                             print(
-                                f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f} - MARKED AS MANDATORY")
+                                f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f} - MARKED AS MANDATORY")
                         else:
-                            # Still add some bonus for lower similarity
                             semantic_bonus = similarity * 10
                             score += semantic_bonus
                             print(
-                                f"Course {c.course_code} ({cat}): target: {target_text}, similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
+                                f"Course {course.course_code} ({category}): target: {target_text}, similarity={similarity:.3f}, bonus={semantic_bonus:.2f}")
 
             except Exception as e:
-                print(f"Error computing similarity for {c.course_code}: {e}")
+                print(f"Error computing similarity for {course.course_code}: {e}")
 
-        scores[c.id] = score
-        filtered_courses.append(c)
+        scores[course.id] = score
+        filtered_courses.append(course)
 
     return filtered_courses, scores, high_similarity_courses
 
@@ -360,17 +340,16 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
     depth_weights = list(range(len(depth_cats), 0, -1))  # e.g. [3,2,1]
     total_depth_w = sum(depth_weights)
     depth_alloc = {
-        cat: max(1, int(depth_budget * (w / total_depth_w)))
+        cat: max(1, int(round(depth_budget * (w / total_depth_w))))
         for cat, w in zip(depth_cats, depth_weights)
     }
 
     # --- Breadth allocation ---
-    breadth_cats = breadth_categories  # keep all categories
-    breadth_weights = list(range(len(breadth_cats), 0, -1))  # [n, n-1, ..., 1]
+    breadth_weights = list(range(len(breadth_categories), 0, -1))  # [n, n-1, ..., 1]
     total_breadth_w = sum(breadth_weights)
     breadth_alloc = {
         cat: max(1, int(round(breadth_budget * (w / total_breadth_w))))
-        for cat, w in zip(breadth_cats, breadth_weights)
+        for cat, w in zip(breadth_categories, breadth_weights)
     }
 
     return {**depth_alloc, **breadth_alloc}
@@ -389,31 +368,7 @@ def remove_duplicit_cats(depth_categories, breadth_categories):
 
     return depth_categories, breadth_categories
 
-def build_prereq_graph(courses):
-    """Build graph: course_code -> list of prereq codes."""
-    graph = defaultdict(list)
-    for c in courses:
-        if c.prerequisites:
-            prereq_ids = {p.strip() for p in c.prerequisites.split(",")}
-            for prereq in prereq_ids:
-                graph[c.course_code].append(prereq)
-    return graph
-
-
-def get_all_prereqs(course_code, graph, visited=None):
-    """Recursively collect all prerequisites for a course."""
-    if visited is None:
-        visited = set()
-    if course_code not in graph:
-        return set()
-    for prereq in graph[course_code]:
-        if prereq not in visited:
-            visited.add(prereq)
-            visited |= get_all_prereqs(prereq, graph, visited)
-    return visited
-import pulp
-
-def knapsack_recommendation(
+def generate_recommendations(
     current_credits,
     desired_targets,
     max_credits=30,
@@ -451,6 +406,7 @@ def knapsack_recommendation(
 
     for cat, target in desired_targets.items():
         # Upper bound constraint
+        # It sums up credits of all courses that were selected => x[c.id] == 1
         prob += (
             pulp.lpSum((c.credits or 0) * x[c.id] for c in courses if c.category == cat)
             <= target + 3
@@ -492,35 +448,12 @@ def knapsack_recommendation(
             else:
                 print(f"  - {course.course_code}: NOT AVAILABLE (filtered out)")
 
-    # --- Step 4: prerequisite constraints ---
-    graph = build_prereq_graph(courses)
-    added_prereqs = []
-
-    for c in courses:
-        if not c.prerequisites:
-            continue
-        prereq_text = c.prerequisites.strip()
-        if any(op in prereq_text for op in ['&&', '||', '!', 'NOW']):
-            continue
-
-        all_prereqs = get_all_prereqs(c.course_code, graph)
-        for prereq_code in all_prereqs:
-            if prereq_code in completed_courses:
-                continue
-            prereq_course = next((pc for pc in courses if pc.course_code == prereq_code), None)
-            if prereq_course:
-                prob += x[c.id] <= x[prereq_course.id]
-                added_prereqs.append((c.course_code, prereq_code))
-
-    if added_prereqs:
-        print(f"Added {len(added_prereqs)} prerequisite constraints:")
-        for course, prereq in added_prereqs:
-            print(f"  - {course} requires {prereq}")
-    else:
-        print("No prerequisite constraints were added.")
-
     # --- Step 5: solve ---
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
 
     chosen = [c for c in courses if pulp.value(x[c.id]) == 1]
-    return chosen
+
+    # Sort chosen courses by their value (descending)
+    chosen_sorted = sorted(chosen, key=lambda c: values.get(c.id, 0), reverse=True)
+
+    return chosen_sorted
