@@ -1,5 +1,4 @@
 import os
-import re
 import sys
 from typing import List, Optional
 
@@ -17,11 +16,11 @@ from app.logger_definition import logger
 def find_course_in_database(course_code: str, database_courses: List[Course]) -> Optional[Course]:
     """
     Find a course in the database by matching course names.
-    
+
     Args:
         course_code: Course code from PDF (e.g., "IA011")
         database_courses: List of Course objects from database
-        
+
     Returns:
         Matching Course object or None if not found
     """
@@ -29,26 +28,27 @@ def find_course_in_database(course_code: str, database_courses: List[Course]) ->
     for course in database_courses:
         if course.course_code == course_code:
             return course
-    
+
     return None
+
 
 def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[Course]) -> pd.DataFrame:
     """
     Categorize subjects by looking up their categories in the database.
-    
+
     Args:
         df: DataFrame with subjects from PDF
         database_courses: List of Course objects from database
-        
+
     Returns:
         DataFrame with added 'Category' column
     """
     categories = []
     matched_courses = []
     unmatched_subjects = []
-    
+
     logger.info(f"Starting database-based categorization for {len(df)} subjects")
-    
+
     for _, row in df.iterrows():
         subject_name = row['Subject']
         course_code = subject_name.split()[0] if (len(subject_name.split()) > 0) else ""
@@ -65,74 +65,89 @@ def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[C
 
     df['Category'] = categories
     df['Matched_Course_Code'] = [matched_courses[i] if i < len(matched_courses) else None for i in range(len(df))]
-    
+
     logger.info(f"Database categorization complete:")
     logger.info(f"  - Matched: {len(matched_courses)} subjects")
     logger.info(f"  - Unmatched: {len(unmatched_subjects)} subjects")
     logger.info(f"  - Categories found: {len(set(categories))}")
-    
+
     if unmatched_subjects:
         logger.warning(f"Unmatched subjects: {unmatched_subjects[:10]}{'...' if len(unmatched_subjects) > 10 else ''}")
-    
+
     return df
 
-def calculate_dynamic_threshold(category_percentages, total_credits, num_categories):
+
+def calculate_dynamic_threshold(category_percentages, total_credits, num_categories, logger=None):
     """
-    Calculate a dynamic threshold for depth categories based on:
-    1. Total credits (more credits = higher threshold)
-    2. Number of categories (more categories = lower threshold)
-    3. Distribution of percentages (adaptive to data)
+    Calculate a dynamic threshold for depth categories and ensure at least one category ends up in depth.
     """
-    if len(category_percentages) == 0:
-        return 0.15  # fallback
-    
-    # Base threshold that scales with total credits
-    # More credits generally means more specialized curriculum
-    if total_credits >= 200:
-        base_threshold = 0.20  # 20% for very comprehensive programs
-    elif total_credits >= 120:
-        base_threshold = 0.15  # 15% for standard programs
-    elif total_credits >= 60:
-        base_threshold = 0.12  # 12% for shorter programs
-    elif total_credits >= 30:
-        base_threshold = 0.08  # 8% for early-stage programs (2-3 semesters)
-    elif total_credits >= 15:
-        base_threshold = 0.05  # 5% for first semester students
+    if isinstance(category_percentages, (list, tuple)):
+        series = pd.Series(category_percentages)
     else:
-        base_threshold = 0.03  # 3% for very early stage (first few courses)
-    
-    # Adjust based on number of categories
-    # More categories means we should be more selective about depth
+        series = category_percentages.copy()
+
+    if len(series) == 0:
+        return 0.15  # fallback
+
+    # Base threshold scaling with total credits
+    if total_credits >= 200:
+        base_threshold = 0.20
+    elif total_credits >= 120:
+        base_threshold = 0.15
+    elif total_credits >= 60:
+        base_threshold = 0.12
+    elif total_credits >= 30:
+        base_threshold = 0.08
+    elif total_credits >= 15:
+        base_threshold = 0.05
+    else:
+        base_threshold = 0.03
+
+    # Adjust by number of categories
     if num_categories >= 10:
-        category_factor = 0.8  # Reduce threshold for many categories
+        category_factor = 0.8
     elif num_categories >= 6:
         category_factor = 0.9
     elif num_categories <= 3:
-        category_factor = 1.2  # Increase threshold for few categories
+        category_factor = 1.2
     else:
         category_factor = 1.0
-    
+
     # Adaptive adjustment based on distribution
-    # If there's a clear dominant category, be more selective
-    max_percentage = category_percentages.max()
-    if max_percentage > 0.5:  # If one category has >50%
-        adaptive_factor = 1.1  # Be more selective
-    elif max_percentage < 0.2:  # If no category has >20%
-        adaptive_factor = 0.9  # Be less selective
+    max_percentage = series.max()
+    if max_percentage > 0.5:
+        adaptive_factor = 1.1
+    elif max_percentage < 0.2:
+        adaptive_factor = 0.9
     else:
         adaptive_factor = 1.0
-    
-    # Calculate final threshold
+
+    # initial dynamic threshold
     dynamic_threshold = base_threshold * category_factor * adaptive_factor
-    
-    # Ensure reasonable bounds (lowered minimum for early-stage students)
-    dynamic_threshold = max(0.02, min(0.35, dynamic_threshold))
-    
-    logger.info(f"Dynamic threshold calculation: base={base_threshold:.2f}, "
-                f"category_factor={category_factor:.2f}, adaptive_factor={adaptive_factor:.2f}, "
-                f"final={dynamic_threshold:.2f}")
-    
-    return dynamic_threshold
+
+    # bounds we try to enforce
+    LOWER_BOUND = 0.02
+    UPPER_BOUND = 0.35
+
+    # If the top category is smaller than LOWER_BOUND, relax the lower bound so it can become depth.
+    if max_percentage < LOWER_BOUND:
+        final_threshold = max(0.0, max_percentage)
+    else:
+        final_threshold = max(LOWER_BOUND, min(UPPER_BOUND, dynamic_threshold))
+        # if clamping still leaves no category >= threshold, force threshold down to include top category
+        if max_percentage < final_threshold:
+            final_threshold = max_percentage * 0.999999
+
+    if logger is not None:
+        logger.info(f"Dynamic threshold calculation: base={base_threshold:.3f}, "
+                    f"category_factor={category_factor:.3f}, adaptive_factor={adaptive_factor:.3f}, "
+                    f"initial={dynamic_threshold:.3f}, final={final_threshold:.6f}")
+    else:
+        print(f"Dynamic threshold calculation: base={base_threshold:.3f}, "
+              f"category_factor={category_factor:.3f}, adaptive_factor={adaptive_factor:.3f}, "
+              f"initial={dynamic_threshold:.3f}, final={final_threshold:.6f}")
+
+    return final_threshold
 
 
 def compute_tshape(df, min_percentage=None):
