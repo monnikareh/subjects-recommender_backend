@@ -337,7 +337,7 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
 
     # --- Depth allocation ---
     depth_cats = depth_categories[:max_depth_cats]
-    depth_weights = list(range(len(depth_cats), 0, -1))  # e.g. [3,2,1]
+    depth_weights = list(range(len(depth_cats), 0, -1)) # [n, n-1, ..., 1]
     total_depth_w = sum(depth_weights)
     depth_alloc = {
         cat: max(1, int(round(depth_budget * (w / total_depth_w))))
@@ -355,18 +355,22 @@ def compute_targets(depth_categories, breadth_categories, max_credits,
     return {**depth_alloc, **breadth_alloc}
 
 def remove_duplicit_cats(depth_categories, breadth_categories):
-    depth_set = set(depth_categories)
-    breadth_set = set(breadth_categories)
+    breadth_categories = [c for c in breadth_categories if c not in depth_categories]
 
-    overlap = depth_set & breadth_set
-    if overlap:
-        print(f"[INFO] Removing overlapping categories from breadth: {sorted(overlap)}")
-        breadth_set -= overlap
+    def unique_preserve_order(lst):
+        seen = {}
+        result = []
+        for x in lst:
+            if x not in seen:
+                result.append(x)
+                seen[x] = True
+        return result
 
-    depth_categories = list(depth_set)
-    breadth_categories = list(breadth_set)
+    depth_categories = unique_preserve_order(depth_categories)
+    breadth_categories = unique_preserve_order(breadth_categories)
 
     return depth_categories, breadth_categories
+
 
 def generate_recommendations(
     current_credits,
