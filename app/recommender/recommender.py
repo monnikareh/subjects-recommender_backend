@@ -320,37 +320,83 @@ def filter_and_score_courses(
 
     return filtered_courses, scores, high_similarity_courses
 
+def compute_targets(
+    depth_categories,
+    breadth_categories,
+    max_credits,
+    max_depth_cats=4,
+):
+    """
+    Allocate credits so that:
+    - Depth always dominates breadth
+    - Depth ratio adapts to category counts
+    - Distribution is weighted and stable
+    """
 
-def compute_targets(depth_categories, breadth_categories, max_credits,
-                    depth_ratio=0.7, max_depth_cats=4):
-    """Allocate desired credits per category based on T-shape ranking (depth & breadth)."""
-
+    # --- Validation ---
     overlap = set(depth_categories) & set(breadth_categories)
     if overlap:
-        raise ValueError(f"Depth and Breadth can't have overlapping categories: {overlap}")
+        raise ValueError(f"Depth and Breadth can't overlap: {overlap}")
 
-    if len(set(depth_categories)) != len(depth_categories) or len(set(breadth_categories)) != len(breadth_categories):
-        raise ValueError(f"Depth and Breadth can't have duplicate categories: {depth_categories}, {breadth_categories}")
+    if len(set(depth_categories)) != len(depth_categories) or len(set(breadth_categories)) != len(
+        breadth_categories):
+        raise ValueError(
+        f"Depth and Breadth can't have duplicate categories: {depth_categories}, {breadth_categories}")
 
-    depth_budget = int(max_credits * depth_ratio)
+    depth_categories = depth_categories[:max_depth_cats]
+
+    depth_count = len(depth_categories)
+    breadth_count = len(breadth_categories)
+
+    # --- Dynamic depth ratio ---
+    min_depth_ratio = 0.5
+    max_depth_ratio = 0.9
+    dominance_factor = 1.5 # Determines what should be the differance between depth_cat credits and breadth_cat credits
+
+    base = min_depth_ratio
+    scale = max_depth_ratio - min_depth_ratio
+    depth_ratio = base + scale * (depth_count / (depth_count + breadth_count))
+    depth_ratio = min(max(depth_ratio, min_depth_ratio), max_depth_ratio)
+
+    print("depth_ratio:", depth_ratio)
+
+    depth_budget = int(round(max_credits * depth_ratio))
     breadth_budget = max_credits - depth_budget
 
+    # Combined ordering: depth always ranked before breadth
+    combined_categories = depth_categories + breadth_categories
+    total_count = len(combined_categories)
+
+    # Highest weight for first depth category
+    combined_weights = list(range(total_count, 0, -1))
+
+    # Split weights back
+    depth_weights = combined_weights[:len(depth_categories)]
+    breadth_weights = combined_weights[len(depth_categories):]
+
     # --- Depth allocation ---
-    depth_cats = depth_categories[:max_depth_cats]
-    depth_weights = list(range(len(depth_cats), 0, -1)) # [n, n-1, ..., 1]
-    total_depth_w = sum(depth_weights)
     depth_alloc = {
-        cat: max(1, int(round(depth_budget * (w / total_depth_w))))
-        for cat, w in zip(depth_cats, depth_weights)
+        cat: int(round(depth_budget * (w / sum(depth_weights))))
+        for cat, w in zip(depth_categories, depth_weights)
     }
 
     # --- Breadth allocation ---
-    breadth_weights = list(range(len(breadth_categories), 0, -1))  # [n, n-1, ..., 1]
-    total_breadth_w = sum(breadth_weights)
     breadth_alloc = {
-        cat: max(1, int(round(breadth_budget * (w / total_breadth_w))))
+        cat: int(round(breadth_budget * (w / sum(breadth_weights))))
         for cat, w in zip(breadth_categories, breadth_weights)
     }
+
+    # --- Enforce dominance constraint ---
+    min_depth = min(depth_alloc.values())
+    max_breadth = max(breadth_alloc.values(), default=0)
+
+    if max_breadth > 0 and min_depth < max_breadth * dominance_factor:
+        # Reduce breadth proportionally
+        reduction_ratio = (min_depth / (max_breadth * dominance_factor))
+        breadth_alloc = {
+            cat: max(1, int(v * reduction_ratio))
+            for cat, v in breadth_alloc.items()
+        }
 
     return {**depth_alloc, **breadth_alloc}
 
