@@ -11,6 +11,7 @@ if project_root not in sys.path:
 
 from app.db.models import Course
 from app.logger_definition import logger
+from app.api_models import SubjectData
 
 
 def find_course_in_database(course_code: str, database_courses: List[Course]) -> Optional[Course]:
@@ -30,6 +31,56 @@ def find_course_in_database(course_code: str, database_courses: List[Course]) ->
             return course
 
     return None
+
+
+def get_courses_as_subject_data(course_codes: List[str], database_courses: List[Course]) -> List[SubjectData]:
+    """
+    Fetch course information from database for given course codes and convert to SubjectData format.
+    
+    Args:
+        course_codes: List of course codes (e.g., ["IA011", "IA012"])
+        database_courses: List of Course objects from database
+        
+    Returns:
+        List of SubjectData objects with course information
+    """
+    subjects = []
+    
+    if not course_codes:
+        return subjects
+    
+    logger.info(f"Searching for {len(course_codes)} courses in database")
+    
+    for course_code in course_codes:
+        course = find_course_in_database(course_code, database_courses)
+        
+        if course:
+            # Use course name as the name, or course code if name is not available
+            name = course.course_name or course.course_code
+            
+            # Use goals, outline, or learning_outcomes as description
+            description = None
+            if course.goals:
+                description = course.goals
+            elif course.outline:
+                description = course.outline
+            elif course.learning_outcomes:
+                description = course.learning_outcomes
+            
+            # Use credits, default to 0 if not available
+            credits = course.credits if course.credits is not None else 0
+            
+            subjects.append(SubjectData(
+                name=f"{course_code} {name}",
+                description=description,
+                credits=credits
+            ))
+            logger.debug(f"Found course {course_code}: {name} ({credits} credits)")
+        else:
+            logger.warning(f"Course {course_code} not found in database")
+    
+    logger.info(f"Successfully converted {len(subjects)}/{len(course_codes)} courses to SubjectData")
+    return subjects
 
 
 def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[Course]) -> pd.DataFrame:

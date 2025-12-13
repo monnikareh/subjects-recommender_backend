@@ -219,7 +219,7 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         # If completed_courses list is provided, fetch course information and add to subjects
         if request.completed_courses:
             logger.info(f"Processing {len(request.completed_courses)} completed courses")
-            additional_subjects = tshape_generator.get_courses_as_subjects(
+            additional_subjects = tshape_generator.get_courses_as_subject_data(
                 request.completed_courses, 
                 database_courses
             )
