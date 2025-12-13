@@ -214,6 +214,16 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
         if not database_courses:
                 raise HTTPException(status_code=500, detail="No courses found in database")
 
+        additional_subjects = []
+
+        # If completed_courses list is provided, fetch course information and add to subjects
+        if request.completed_courses:
+            logger.info(f"Processing {len(request.completed_courses)} completed courses")
+            additional_subjects = tshape_generator.get_courses_as_subjects(
+                request.completed_courses, 
+                database_courses
+            )
+
         subjects_data = []
         for subject in request.subjects:
             subjects_data.append({
@@ -221,7 +231,14 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
                 'Description': subject.description or '',
                 'Credits': subject.credits
             })
-        
+
+        for subject in additional_subjects:
+            subjects_data.append({
+                'Subject': subject.name,
+                'Description': subject.description or '',
+                'Credits': subject.credits
+            })
+
         subjects_df = pd.DataFrame(subjects_data)
         
         if subjects_df.empty:

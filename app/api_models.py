@@ -134,6 +134,7 @@ class TShapeRequest(BaseModel):
     subjects: List[SubjectData]
     faculty_filter: Optional[str] = None
     min_percentage: Optional[float] = None  # None means use dynamic threshold
+    completed_courses: Optional[List[str]] = None  # List of course codes
 
 class CategoryInfo(BaseModel):
     name: str
