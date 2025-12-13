@@ -128,9 +128,12 @@ def categorize_subjects_from_database(df: pd.DataFrame, database_courses: List[C
     return df
 
 
-def calculate_dynamic_threshold(category_percentages, total_credits, num_categories, logger=None):
+def calculate_dynamic_threshold(category_percentages, total_credits, num_categories, category_credits=None,
+                                logger=None):
     """
     Calculate a dynamic threshold for depth categories and ensure at least one category ends up in depth.
+    Uses a similar approach to compute_targets: base + scale * ratio formula, ensuring depth dominates breadth.
+    Also considers credit gaps to identify natural breaks in the distribution.
     """
     if isinstance(category_percentages, (list, tuple)):
         series = pd.Series(category_percentages)
@@ -140,63 +143,181 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
     if len(series) == 0:
         return 0.15  # fallback
 
-    # Base threshold scaling with total credits
+    sorted_percentages = series.sort_values(ascending=False)
+    max_percentage = sorted_percentages.iloc[0] if len(sorted_percentages) > 0 else 0
+
+    # Analyze credit gaps if category_credits is provided
+    gap_based_threshold = None
+    if category_credits is not None:
+        if isinstance(category_credits, pd.Series):
+            credits_series = category_credits.copy()
+        elif isinstance(category_credits, (list, tuple)):
+            # If it's a list, assume it's in the same order as sorted_percentages
+            credits_series = pd.Series(category_credits, index=sorted_percentages.index)
+        else:
+            credits_series = category_credits.copy()
+
+        # Ensure credits are aligned with percentages by index
+        if isinstance(credits_series, pd.Series) and isinstance(sorted_percentages, pd.Series):
+            # Sort both by credits descending to find gaps
+            sorted_credits = credits_series.sort_values(ascending=False)
+
+            if len(sorted_credits) > 1:
+                # Calculate gaps between consecutive categories (sorted by credits)
+                gaps = []
+                credit_indices = sorted_credits.index.tolist()
+
+                for i in range(len(sorted_credits) - 1):
+                    current_idx = credit_indices[i]
+                    next_idx = credit_indices[i + 1]
+                    current_credits = sorted_credits.iloc[i]
+                    next_credits = sorted_credits.iloc[i + 1]
+                    gap = current_credits - next_credits
+                    gap_ratio = gap / current_credits if current_credits > 0 else 0
+
+                    # Get corresponding percentages (use original series, not sorted, to preserve index mapping)
+                    current_pct = series.get(current_idx, 0)
+                    next_pct = series.get(next_idx, 0)
+
+                    gaps.append({
+                        'index': i,
+                        'gap': gap,
+                        'gap_ratio': gap_ratio,
+                        'current_credits': current_credits,
+                        'next_credits': next_credits,
+                        'current_percentage': current_pct,
+                        'next_percentage': next_pct,
+                        'current_category': current_idx,
+                        'next_category': next_idx
+                    })
+
+                # Find significant gaps (large absolute gap or large relative gap)
+                # A significant gap indicates a natural break between depth and breadth
+                significant_gaps = []
+                for gap_info in gaps:
+                    # Consider gap significant if:
+                    # 1. Absolute gap is >= 5 credits, OR
+                    # 2. Relative gap is >= 40% of the larger category
+                    if gap_info['gap'] >= 5 or gap_info['gap_ratio'] >= 0.4:
+                        significant_gaps.append(gap_info)
+
+                # If we found significant gaps, use the one with the largest gap (most significant break)
+                if significant_gaps:
+                    # Sort by gap size (absolute gap) descending, then by relative gap
+                    significant_gaps.sort(key=lambda x: (x['gap'], x['gap_ratio']), reverse=True)
+                    best_gap = significant_gaps[0]
+                    # Set threshold just above the category after the gap
+                    # This ensures all categories before the gap are in depth
+                    gap_based_threshold = best_gap['next_percentage'] * 1.01  # Slightly above to exclude it
+                    if logger is not None:
+                        logger.info(f"Found significant credit gap: {best_gap['gap']:.1f} credits "
+                                    f"({best_gap['gap_ratio'] * 100:.1f}% relative) between "
+                                    f"{best_gap['current_category']} ({best_gap['current_credits']:.0f} credits) and "
+                                    f"{best_gap['next_category']} ({best_gap['next_credits']:.0f} credits). "
+                                    f"Gap-based threshold: {gap_based_threshold:.6f}")
+                    else:
+                        print(f"Found significant credit gap: {best_gap['gap']:.1f} credits "
+                              f"({best_gap['gap_ratio'] * 100:.1f}% relative) between "
+                              f"{best_gap['current_category']} and {best_gap['next_category']}. "
+                              f"Gap-based threshold: {gap_based_threshold:.6f}")
+
+    # Similar to compute_targets: estimate depth vs breadth ratio
+    # We want fewer depth categories to ensure they dominate
+    max_depth_cats = 4  # Maximum depth categories (same as in compute_tshape)
+    estimated_depth_count = min(max_depth_cats, max(1, num_categories // 2))  # Aim for roughly half or less
+    estimated_breadth_count = max(0, num_categories - estimated_depth_count)
+
+    # Calculate ratio similar to compute_targets: depth_count / (depth_count + breadth_count)
+    total_estimated = estimated_depth_count + estimated_breadth_count
+    if total_estimated > 0:
+        depth_ratio = estimated_depth_count / total_estimated
+    else:
+        depth_ratio = 0.3  # Conservative default
+
+    # Base threshold range (min and max) - similar to min_depth_ratio and max_depth_ratio in compute_targets
+    # These scale with total credits, but we want higher thresholds to be more selective
     if total_credits >= 200:
-        base_threshold = 0.20
+        min_threshold = 0.20
+        max_threshold = 0.30
     elif total_credits >= 120:
-        base_threshold = 0.15
+        min_threshold = 0.15
+        max_threshold = 0.25
     elif total_credits >= 60:
-        base_threshold = 0.12
+        min_threshold = 0.12
+        max_threshold = 0.22
     elif total_credits >= 30:
-        base_threshold = 0.08
+        min_threshold = 0.10
+        max_threshold = 0.20
     elif total_credits >= 15:
-        base_threshold = 0.05
+        min_threshold = 0.08
+        max_threshold = 0.15
     else:
-        base_threshold = 0.03
+        min_threshold = 0.05
+        max_threshold = 0.12
 
-    # Adjust by number of categories
-    if num_categories >= 10:
-        category_factor = 0.8
-    elif num_categories >= 6:
-        category_factor = 0.9
-    elif num_categories <= 3:
-        category_factor = 1.2
-    else:
-        category_factor = 1.0
+    # Dynamic threshold calculation: base + scale * (1 - depth_ratio)
+    # When depth_ratio is lower (fewer depth categories), threshold should be higher (more selective)
+    # This is inverse to compute_targets because we want fewer categories to qualify
+    base = min_threshold
+    scale = max_threshold - min_threshold
+    # Invert the ratio: lower depth_ratio means higher threshold (more selective)
+    dynamic_threshold = base + scale * (1 - depth_ratio * 0.7)  # 0.7 factor to moderate the effect
+    dynamic_threshold = min(max(dynamic_threshold, min_threshold), max_threshold)
 
-    # Adaptive adjustment based on distribution
-    max_percentage = series.max()
+    # Apply dominance factor similar to compute_targets (dominance_factor = 1.5)
+    # If there's a clear dominant category, increase threshold to ensure only it qualifies
+    if len(sorted_percentages) > 1:
+        second_percentage = sorted_percentages.iloc[1]
+        # If the top category is significantly larger than the second, be more selective
+        if max_percentage > 0.4 and max_percentage > second_percentage * 1.5:
+            # Dominant category exists - increase threshold to exclude smaller ones
+            dynamic_threshold = max(dynamic_threshold, second_percentage * 1.2)
+
+    # Additional adjustment: if max percentage is very high, ensure threshold is high enough
+    # to exclude significantly smaller categories
     if max_percentage > 0.5:
-        adaptive_factor = 1.1
-    elif max_percentage < 0.2:
-        adaptive_factor = 0.9
-    else:
-        adaptive_factor = 1.0
+        # Very dominant category - threshold should be at least 40% of max to exclude others
+        dynamic_threshold = max(dynamic_threshold, max_percentage * 0.4)
 
-    # initial dynamic threshold
-    dynamic_threshold = base_threshold * category_factor * adaptive_factor
-
-    # bounds we try to enforce
+    # Bounds we try to enforce
     LOWER_BOUND = 0.02
-    UPPER_BOUND = 0.35
+    UPPER_BOUND = 0.50
 
-    # If the top category is smaller than LOWER_BOUND, relax the lower bound so it can become depth.
-    if max_percentage < LOWER_BOUND:
-        final_threshold = max(0.0, max_percentage)
+    # Use gap-based threshold if available and reasonable, otherwise use computed dynamic threshold
+    # Gap-based threshold takes priority as it represents a natural break in the data
+    if gap_based_threshold is not None:
+        # Use gap-based threshold directly - it represents a natural break
+        # Ensure it's within reasonable bounds
+        candidate_threshold = max(LOWER_BOUND, min(UPPER_BOUND, gap_based_threshold))
+        # The gap-based threshold should always be valid (it's set just above a category after a gap)
+        # So we can use it directly
+        final_threshold = candidate_threshold
     else:
-        final_threshold = max(LOWER_BOUND, min(UPPER_BOUND, dynamic_threshold))
-        # if clamping still leaves no category >= threshold, force threshold down to include top category
-        if max_percentage < final_threshold:
-            final_threshold = max_percentage * 0.999999
+        # If the top category is smaller than LOWER_BOUND, relax the lower bound so it can become depth.
+        if max_percentage < LOWER_BOUND:
+            final_threshold = max(0.0, max_percentage)
+        else:
+            final_threshold = max(LOWER_BOUND, min(UPPER_BOUND, dynamic_threshold))
+            # if clamping still leaves no category >= threshold, force threshold down to include top category
+            if max_percentage < final_threshold:
+                final_threshold = max_percentage * 0.999999
 
     if logger is not None:
-        logger.info(f"Dynamic threshold calculation: base={base_threshold:.3f}, "
-                    f"category_factor={category_factor:.3f}, adaptive_factor={adaptive_factor:.3f}, "
-                    f"initial={dynamic_threshold:.3f}, final={final_threshold:.6f}")
+        if gap_based_threshold is not None:
+            logger.info(f"Dynamic threshold calculation: gap-based={gap_based_threshold:.6f}, "
+                        f"computed={dynamic_threshold:.3f}, final={final_threshold:.6f}")
+        else:
+            logger.info(f"Dynamic threshold calculation: min_threshold={min_threshold:.3f}, "
+                        f"max_threshold={max_threshold:.3f}, depth_ratio={depth_ratio:.3f}, "
+                        f"max_percentage={max_percentage:.3f}, initial={dynamic_threshold:.3f}, final={final_threshold:.6f}")
     else:
-        print(f"Dynamic threshold calculation: base={base_threshold:.3f}, "
-              f"category_factor={category_factor:.3f}, adaptive_factor={adaptive_factor:.3f}, "
-              f"initial={dynamic_threshold:.3f}, final={final_threshold:.6f}")
+        if gap_based_threshold is not None:
+            print(f"Dynamic threshold calculation: gap-based={gap_based_threshold:.6f}, "
+                  f"computed={dynamic_threshold:.3f}, final={final_threshold:.6f}")
+        else:
+            print(f"Dynamic threshold calculation: min_threshold={min_threshold:.3f}, "
+                  f"max_threshold={max_threshold:.3f}, depth_ratio={depth_ratio:.3f}, "
+                  f"max_percentage={max_percentage:.3f}, initial={dynamic_threshold:.3f}, final={final_threshold:.6f}")
 
     return final_threshold
 
@@ -215,7 +336,8 @@ def compute_tshape(df, min_percentage=None):
     # Calculate dynamic threshold if not provided
     if min_percentage is None:
         min_percentage = calculate_dynamic_threshold(
-            filtered_category_percentages, total_credits, num_categories
+            filtered_category_percentages, total_credits, num_categories,
+            category_credits=filtered_category_credits
         )
 
     logger.info(
