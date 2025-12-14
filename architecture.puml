@@ -1,168 +1,127 @@
-@startuml Subjects Recommender System Architecture
+@startuml Subjects Recommender Backend Architecture
 
-!define RECTANGLE class
-
-skinparam backgroundColor #FFFFFF
-skinparam defaultFontSize 11
+!theme plain
 skinparam componentStyle rectangle
 skinparam linetype ortho
+skinparam shadowing false
+skinparam defaultFontSize 10
 
-title Subjects Recommender System - Architecture Diagram
+title Subjects Recommender Backend - System Architecture
 
-' External Systems
-package "External Systems" {
-  [IS MUNI\nPresentator System] as IS_MUNI #LightBlue
-  [CERIT-SC Chat AI API\n(LLM Services)] as LLM_API #LightBlue
-  [Client Applications\n(Next.js frontend application)] as CLIENTS #LightBlue
+package "API Layer" #LightBlue {
+    component "FastAPI Application" as FastAPI
+    component "Task Manager" as TaskManager
+    component "API Models" as APIModels
 }
 
-' Data Ingestion
-package "Data Ingestion" {
-  [XML Files\n(prezentator-outputs)] as XML_FILES #LightYellow
+package "Business Logic Layer" #LightGreen {
+    component "Recommender Engine" as Recommender
+    component "T-Shape Generator" as TShapeGen
+    component "Courses Categorizer" as Categorizer
+    component "Courses Update" as CoursesUpdate
 }
 
-' Application Layer
-package "FastAPI Application" {
-  [FastAPI App\n(api.py)] as API #LightCoral
-  
-  package "REST API Endpoints" {
-    [Course Endpoints\n/courses, /search] as COURSE_EP #Wheat
-    [Recommendation\n/recommendations/simple] as REC_EP #Wheat
-    [T-Shape Analysis\n/tshape/analyze] as TSHAPE_EP #Wheat
-    [Feedback\n/feedback] as FEEDBACK_EP #Wheat
-    [Scheduler\n/scheduler/*] as SCHED_EP #Wheat
-  }
-  
-  [Background Scheduler\n(APScheduler)] as SCHEDULER #LightCoral
+package "Data Layer" #LightYellow {
+    component "Embedding Manager" as Embedder
+    component "Database Layer" as DB
+    database "SQLite Database\n(courses.db)" as SQLite
+    file "FAISS Index\n(course_index.faiss)" as FAISSIndex
+    file "Metadata Cache\n(course_metadata.pkl)" as MetadataCache
 }
 
-' Business Logic Layer - Your Modules
-package "Business Logic Layer" {
-  package "Recommender Module\n(app/recommender/)" {
-    [Recommender System\n(recommender.py)] as RECOMMENDER #LightPink
-    [Embedding Manager\n(embedder.py)] as EMBEDDER #LightPink
-  }
-  
-  package "Subjects Update Module\n(app/subjects_update/)" {
-    [Subject Generator\n(generator.py)] as SUBJECT_GEN #LightPink
-    [Data Processor\n(data_processor.py)] as DATA_PROC #LightPink
-  }
-  
-  package "Courses Categorizer Module\n(app/courses_categorizer/)" {
-    [BERTopic Categorizer\n(bertopic_categorizer.py)] as CATEGORIZER #LightPink
-    [Category Mapper\n(LLM-based)] as CAT_MAPPER #LightPink
-  }
-  
-  package "T-Shape Generator Module\n(app/t-shape_generator/)" {
-    [T-Shape Generator\n(tshape_generator.py)] as TSHAPE_GEN #LightPink
-  }
+package "External Services" #LightCoral {
+    cloud "Google Gemini API" as Gemini
+    cloud "CERIT-SC Chat AI\nAPI" as ChatAI
+    cloud "Prezentator API" as Prezentator
 }
 
-' Data Storage Layer
-package "Data Storage Layer" {
-  database "PostgreSQL Database\n(courses.db)" as DB #LightSteelBlue {
-    [Course Model\n(85 fields)] as COURSE_MODEL
-    [Feedback Model] as FEEDBACK_MODEL
-  }
-  
-  [FAISS Vector Index\n(course_index.faiss)] as FAISS_IDX #LightSteelBlue
-  [Embedding Cache\n(course_metadata.pkl)] as EMBED_CACHE #LightSteelBlue
-}
+' API Layer connections
+FastAPI ---> TaskManager : manages\nbackground tasks
+FastAPI ---> APIModels : validates\nrequests/responses
+FastAPI ---> Recommender : async calls
+FastAPI ---> TShapeGen : synchronous calls
+FastAPI ---> CoursesUpdate : triggers updates
+FastAPI ---> DB : queries data
+FastAPI ---> Embedder : initializes cache
 
-' Deployment Layer
-package "Deployment" {
-  [Docker Container] as DOCKER #Silver
-  [Kubernetes\nDeployment] as K8S #Silver
-}
+' Business Logic connections
+Recommender ---> Embedder : vector search
+Recommender ---> DB : loads courses
+Recommender ---> Gemini : maps sentences\nto categories\n(primary)
+Recommender ---> ChatAI : maps sentences\nto categories\n(fallback)
 
-' Relationships - External to Data Ingestion
-IS_MUNI --> SUBJECT_GEN : "Scrapes course data\nvia Selenium"
-SUBJECT_GEN --> XML_FILES : "Generates XML files"
-XML_FILES --> DATA_PROC : "Parses XML\n(85 fields)"
-DATA_PROC --> DB : "Saves courses\n(SQLAlchemy ORM)"
+TShapeGen ---> DB : queries courses
+TShapeGen ---> Recommender : uses for\ncategorization
 
-' Relationships - Application Layer
-CLIENTS --> API : "HTTP/REST\n(Consumes API endpoints)"
-API --> COURSE_EP
-API --> REC_EP
-API --> TSHAPE_EP
-API --> FEEDBACK_EP
-API --> SCHED_EP
+Categorizer ---> DB : reads/writes\ncategories
+Categorizer ---> Embedder : uses embeddings
 
-SCHEDULER --> SUBJECT_GEN : "Triggers updates\n(weekly/daily)"
-SCHEDULER --> EMBEDDER : "Refreshes cache\n(daily 3 AM)"
-SCHEDULER --> DATA_PROC : "Cleanup old files\n(weekly Sunday 2 AM)"
+CoursesUpdate ---> DB : saves courses
+CoursesUpdate ---> Prezentator : fetches\ncourse data
 
-' Relationships - Business Logic
-REC_EP --> RECOMMENDER : "Get recommendations"
-RECOMMENDER --> EMBEDDER : "Semantic similarity\ncomputation"
-RECOMMENDER --> DB : "Query courses"
-RECOMMENDER --> CAT_MAPPER : "Map sentences to categories"
+' Data Layer connections
+Embedder ---> FAISSIndex : persists index
+Embedder ---> MetadataCache : persists metadata
+Embedder ---> DB : loads courses\nfor indexing
 
-TSHAPE_EP --> TSHAPE_GEN : "Analyze T-shape profile"
-TSHAPE_GEN --> DB : "Categorize subjects"
-TSHAPE_GEN --> CATEGORIZER : "Use category mappings"
+DB ---> SQLite : SQL operations
 
-COURSE_EP --> DB : "Query courses\n(CRUD operations)"
-FEEDBACK_EP --> DB : "Store feedback"
+' Task Manager connections
+TaskManager ..> Recommender : manages\nrecommendation tasks
+TaskManager ..> CoursesUpdate : manages\nupdate tasks
 
-CAT_MAPPER --> LLM_API : "Category mapping\nrequests"
-LLM_API --> CAT_MAPPER : "JSON responses"
+' Background Scheduler (dashed for scheduled)
+FastAPI ..> CoursesUpdate : scheduled\nweekly cleanup
+FastAPI ..> Embedder : scheduled daily\ncache refresh
 
-EMBEDDER --> FAISS_IDX : "Vector search"
-EMBEDDER --> EMBED_CACHE : "Load/save embeddings"
-EMBEDDER --> DB : "Fetch course data"
-
-' Internal module relationships
-RECOMMENDER --> CAT_MAPPER : "Uses category mapping"
-
-' Relationships - Deployment
-API --> DOCKER : "Containerized"
-DOCKER --> K8S : "Deployed on"
-K8S --> DB : "Connects to\nPostgreSQL"
-
-' Key Technologies
-note right of API
-  **Technologies:**
-  - FastAPI
-  - Uvicorn
-  - Pydantic
-  - SQLAlchemy
-  - APScheduler
+note right of FastAPI
+  **Main API Endpoints:**
+  • GET /courses - List/search courses
+  • POST /recommendations/simple - Generate recommendations
+  • POST /tshape/analyze - Analyze T-shape profile
+  • POST /feedback - Submit feedback
+  • POST /subjects/update - Update course data
+  • GET /scheduler/status - Check scheduler
+  • GET /recommendations/status/{task_id} - Task status
 end note
 
-note right of EMBEDDER
-  **ML Stack:**
-  - Sentence Transformers
-  - FAISS (vector search)
-  - PyTorch
-  - Transformers
+note right of Recommender
+  **Key Features:**
+  • Linear optimization for
+    course selection
+  • Semantic filtering using
+    embeddings
+  • Category-based targeting
+  • Sentence-to-category mapping
+    (Gemini primary, CERIT fallback)
+  • Faculty filtering support
 end note
 
-note right of RECOMMENDER
-  **Optimization:**
-  - PuLP (knapsack solver)
-  - Semantic similarity scoring
-  - Prerequisite graph
+note right of Embedder
+  **Technology Stack:**
+  • SentenceTransformers
+    (multilingual models)
+  • FAISS for fast similarity
+    search
+  • Persistent caching
+  • Automatic cache refresh
 end note
 
-note right of DB
-  **Database:**
-  - PostgreSQL
-  - 85 course fields
-  - Course categorization
-  - Enrollment statistics
+note right of Categorizer
+  **Categorization:**
+  • BERTopic topic modeling
+  • Automatic category discovery
+  • Manual category assignment
+  • Category name mapping
 end note
 
-legend right
-  |<#LightBlue> External Systems |
-  |<#LightGreen> Data Ingestion |
-  |<#LightCoral> Application Layer |
-  |<#LightPink> Business Logic |
-  |<#LightSteelBlue> Data Storage |
-  |<#Wheat> API Endpoints |
-  |<#Silver> Infrastructure |
-endlegend
+note right of TShapeGen
+  **T-Shape Analysis:**
+  • Depth vs Breadth calculation
+  • Dynamic threshold computation
+  • Template-based roles
+  • Category percentage analysis
+end note
 
 @enduml
 

@@ -365,7 +365,7 @@ def get_recommendations_task(request: RecommendationRequest, task_id: str):
         # Convert completed courses to set
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
 
-        # Get recommendations using knapsack optimization
+        # Get recommendations using linear optimization
         recommended_courses = generate_recommendations(
             current_credits=current_credits,
             desired_targets=targets,
