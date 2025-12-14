@@ -9,7 +9,6 @@ from openai import OpenAI
 
 from app.recommender.recommender import get_available_categories
 
-# Ensure project root is on sys.path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
@@ -159,7 +158,7 @@ def run_for_faculties(
     if not os.getenv("E_INFRA_API_TOKEN"):
         raise RuntimeError("E_INFRA_API_TOKEN environment variable is not set. Cannot contact LLM service.")
 
-    faculties = faculties or [None]  # if empty, run once for all
+    faculties = faculties or [None]
     for faculty in faculties:
         old_categories = load_bertopic_categories(faculty=faculty)
 

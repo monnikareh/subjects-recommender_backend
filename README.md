@@ -374,9 +374,9 @@ subjects-recommender_backend/
 │   │   ├── update_categories.py  # Category update logic
 │   │   └── outputs/              # Category mapping outputs
 │   │
-│   └── courses_update/            # Data ingestion
+│   └── courses_update/           # Data ingestion
 │       ├── data_processor.py     # XML parsing and processing
-│       └── update_subjects.py   # Subject update logic
+│       └── update_subjects.py    # Subject update logic
 │
 ├── kubernetes/                   # Kubernetes deployment manifests
 │   ├── recommender/

@@ -13,7 +13,6 @@ if project_root not in sys.path:
 
 from app.recommender.embedder import get_embedding_manager, initialize_cache_with_all_courses
 from app.db.database import get_courses_from_database
-from collections import defaultdict
 
 from app.logger_definition import logger
 
@@ -245,6 +244,36 @@ def filter_and_score_courses(
     """
     Filter and score courses based on availability, study_type, fields_of_study,
     and marginal gain towards targets.
+    
+    Args:
+        courses: List of Course objects to filter and score
+        current_credits: Dictionary mapping category names to current credit counts
+        desired_targets: Dictionary mapping category names to target credit amounts
+        study_type: Optional study type filter (e.g., "bakalářský", "magisterský")
+        fields_of_study: Optional list of field of study codes to filter
+        target_filters: Optional dictionary of category-specific semantic filter texts
+        semantic_mode: Semantic matching mode - "mandatory" or "marginal" (default: "marginal")
+        semantic_threshold: Minimum similarity threshold for semantic matching (default: 0.7)
+        
+    Returns:
+        tuple: (filtered_courses, scores, high_similarity_courses)
+            - filtered_courses: List of courses that passed all filters
+            - scores: Dictionary mapping course IDs to their scores
+            - high_similarity_courses: List of courses with high semantic similarity
+                                     (only populated in "mandatory" mode)
+    
+    Note:
+        Courses are filtered by:
+        - Category must be in desired_targets
+        - Semester must be in allowed semesters
+        - study_type match (if provided)
+        - fields_of_study overlap (if provided)
+        
+        Scoring is based on:
+        - Marginal gain towards target credits
+        - Study type match bonus
+        - Fields of study match bonus
+        - Semantic similarity (if target_filters provided)
     """
 
     filtered_courses = []
@@ -284,7 +313,7 @@ def filter_and_score_courses(
             if set(fields_of_study) & {s.strip() for s in course.fields_of_study.split(",")}:
                 score += 0.5
 
-        # --- semantic similarity bonus ---
+        # Semantic similarity bonus
         if target_filters and category in target_filters:
             # Get the target text for this specific category
             target_texts = [t.strip() for t in target_filters[category].split(";") if t.strip()]
@@ -327,13 +356,31 @@ def compute_targets(
     max_depth_cats=4,
 ):
     """
-    Allocate credits so that:
-    - Depth always dominates breadth
+    Compute target credit allocations for depth and breadth categories.
+    
+    Allocates credits so that:
+    - Depth always dominates breadth (depth categories get more credits)
     - Depth ratio adapts to category counts
-    - Distribution is weighted and stable
+    - Distribution is weighted (first categories get more credits)
+    - Depth categories always have at least 1.5x more credits than breadth
+    
+    Args:
+        depth_categories: List of depth (specialization) category names
+        breadth_categories: List of breadth (general knowledge) category names
+        max_credits: Maximum total credits to allocate
+        max_depth_cats: Maximum number of depth categories to consider (default: 4)
+        
+    Returns:
+        dict: Dictionary mapping category names to target credit amounts
+        
+    Raises:
+        ValueError: If depth and breadth categories overlap or contain duplicates
+        
+    Note:
+        The function ensures depth categories receive 50-90% of total credits
+        based on the ratio of depth to breadth categories. Credits are distributed
+        with higher weights for categories appearing earlier in the lists.
     """
-
-    # --- Validation ---
     overlap = set(depth_categories) & set(breadth_categories)
     if overlap:
         raise ValueError(f"Depth and Breadth can't overlap: {overlap}")
@@ -348,7 +395,6 @@ def compute_targets(
     depth_count = len(depth_categories)
     breadth_count = len(breadth_categories)
 
-    # --- Dynamic depth ratio ---
     min_depth_ratio = 0.5
     max_depth_ratio = 0.9
     dominance_factor = 1.5 # Determines what should be the differance between depth_cat credits and breadth_cat credits
@@ -358,7 +404,6 @@ def compute_targets(
     depth_ratio = base + scale * (depth_count / (depth_count + breadth_count))
     depth_ratio = min(max(depth_ratio, min_depth_ratio), max_depth_ratio)
 
-    print("depth_ratio:", depth_ratio)
 
     depth_budget = int(round(max_credits * depth_ratio))
     breadth_budget = max_credits - depth_budget
@@ -374,19 +419,19 @@ def compute_targets(
     depth_weights = combined_weights[:len(depth_categories)]
     breadth_weights = combined_weights[len(depth_categories):]
 
-    # --- Depth allocation ---
+    # Depth allocation
     depth_alloc = {
         cat: int(round(depth_budget * (w / sum(depth_weights))))
         for cat, w in zip(depth_categories, depth_weights)
     }
 
-    # --- Breadth allocation ---
+    # Breadth allocation
     breadth_alloc = {
         cat: int(round(breadth_budget * (w / sum(breadth_weights))))
         for cat, w in zip(breadth_categories, breadth_weights)
     }
 
-    # --- Enforce dominance constraint ---
+    # Enforce dominance of depth categories constraint
     min_depth = min(depth_alloc.values())
     max_breadth = max(breadth_alloc.values(), default=0)
 
@@ -401,9 +446,27 @@ def compute_targets(
     return {**depth_alloc, **breadth_alloc}
 
 def remove_duplicit_cats(depth_categories, breadth_categories):
+    """
+    Remove duplicate categories and ensure depth categories don't appear in breadth.
+    
+    This function:
+    1. Removes any categories from breadth_categories that appear in depth_categories
+    2. Removes duplicates from both lists while preserving order
+    
+    Args:
+        depth_categories: List of depth category names
+        breadth_categories: List of breadth category names
+        
+    Returns:
+        tuple: (cleaned_depth_categories, cleaned_breadth_categories)
+            - cleaned_depth_categories: Depth categories with duplicates removed
+            - cleaned_breadth_categories: Breadth categories with duplicates removed
+                                         and depth categories excluded
+    """
     breadth_categories = [c for c in breadth_categories if c not in depth_categories]
 
     def unique_preserve_order(lst):
+        """Remove duplicates from list while preserving order."""
         seen = {}
         result = []
         for x in lst:
@@ -431,14 +494,48 @@ def generate_recommendations(
     max_overage=5,
     faculty=None
 ):
-    # It is just list of course codes
+    """
+    Generate course recommendations using linear optimization.
+    
+    This function uses a T-shape approach to recommend courses that balance
+    depth (specialization) and breadth (general knowledge). It uses linear
+    programming to optimize course selection based on:
+    - Target credits per category
+    - Current credits per category
+    - Course scores (marginal gain, semantic similarity)
+    - Constraints (max credits, category minimums)
+    
+    Args:
+        current_credits: Dictionary mapping category names to current credit counts
+        desired_targets: Dictionary mapping category names to target credit amounts
+        max_credits: Maximum total credits to recommend (default: 30)
+        study_type: Optional study type filter (e.g., "bakalářský", "magisterský")
+        fields_of_study: Optional list of field of study codes to filter courses
+        completed_courses: Optional set/list of course codes to exclude (default: empty set)
+        target_filters: Optional dictionary of category-specific semantic filter texts
+        semantic_mode: Semantic matching mode - "mandatory" or "marginal" (default: "marginal")
+        semantic_threshold: Minimum similarity threshold for semantic matching (default: 0.7)
+        max_overage: Maximum credits allowed over max_credits (default: 5)
+        faculty: Optional faculty code to filter courses
+        
+    Returns:
+        List[Course]: List of recommended courses sorted by score (highest first)
+        
+    Note:
+        The optimization problem ensures:
+        - At least one course per category
+        - Minimum credits per category (20% of target or 1 credit)
+        - Maximum credits per category (target + 3)
+        - Total credits within max_credits + max_overage
+        - High-similarity courses are mandatory in "mandatory" mode
+    """
     completed_courses = completed_courses or set()
     courses = [c for c in get_courses_from_database(faculty=faculty, is_offered=True) if c.course_code not in completed_courses]
 
     # Initialize embedding cache with all courses
     initialize_cache_with_all_courses(courses)
 
-    # --- Step 1: filter + score ---
+    # Step 1: filter + score
     courses, values, high_similarity_courses = filter_and_score_courses(
         courses, current_credits, desired_targets,
         study_type=study_type,
@@ -451,7 +548,7 @@ def generate_recommendations(
     prob = pulp.LpProblem("course_selection", pulp.LpMaximize)
     x = {c.id: pulp.LpVariable(f"x_{c.id}", cat="Binary") for c in courses}
 
-    # --- Step 1.2: soft category minimums with slack variables ---
+    # Step 1.2: soft category minimums with slack variables
     slack = {cat: pulp.LpVariable(f"slack_{cat}", lowBound=0) for cat in desired_targets}
 
     for cat, target in desired_targets.items():
@@ -475,11 +572,11 @@ def generate_recommendations(
             >= min_credits - slack[cat]
         )
 
-    # --- Step 3: total credit budget with optional overage ---
+    # Step 3: total credit budget with optional overage
     credit_overage = pulp.LpVariable("credit_overage", lowBound=0, upBound=max_overage)
     prob += pulp.lpSum((c.credits or 0) * x[c.id] for c in courses) <= max_credits + credit_overage
 
-    # --- Step 2: objective with penalties ---
+    # Step 2: objective with penalties
     penalty_weight = 10
     overage_penalty = 5
     prob += (
@@ -488,7 +585,7 @@ def generate_recommendations(
         - overage_penalty * credit_overage
     )
 
-    # --- Step 3.5: Mandatory high-similarity courses ---
+    # Step 3.5: (Optional) Mandatory high-similarity courses
     if semantic_mode == "mandatory" and high_similarity_courses:
         print(f"\nAdding {len(high_similarity_courses)} mandatory high-similarity courses:")
         for course in high_similarity_courses:
@@ -498,7 +595,7 @@ def generate_recommendations(
             else:
                 print(f"  - {course.course_code}: NOT AVAILABLE (filtered out)")
 
-    # --- Step 5: solve ---
+    # Step 5: solve
     prob.solve(pulp.PULP_CBC_CMD(msg=False))
 
     chosen = [c for c in courses if pulp.value(x[c.id]) == 1]

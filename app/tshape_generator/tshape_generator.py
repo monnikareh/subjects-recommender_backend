@@ -1,10 +1,12 @@
+"""
+This T-shape generation code builds upon the thesis of Mgr. Dominika Rybárová Student Skill Assessment via T-Shape Visualization (https://is.muni.cz/auth/th/er64i/).
+"""
 import os
 import sys
 from typing import List, Optional
 
 import pandas as pd
 
-# Add project root to path for imports
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -141,7 +143,7 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
         series = category_percentages.copy()
 
     if len(series) == 0:
-        return 0.15  # fallback
+        return 0.15
 
     sorted_percentages = series.sort_values(ascending=False)
     max_percentage = sorted_percentages.iloc[0] if len(sorted_percentages) > 0 else 0
@@ -221,9 +223,9 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
                               f"{best_gap['current_category']} and {best_gap['next_category']}. "
                               f"Gap-based threshold: {gap_based_threshold:.6f}")
 
-    # Similar to compute_targets: estimate depth vs breadth ratio
+    # Similar to compute_targets in recommender: estimate depth vs breadth ratio
     # We want fewer depth categories to ensure they dominate
-    max_depth_cats = 4  # Maximum depth categories (same as in compute_tshape)
+    max_depth_cats = 4  # Maximum depth categories
     estimated_depth_count = min(max_depth_cats, max(1, num_categories // 2))  # Aim for roughly half or less
     estimated_breadth_count = max(0, num_categories - estimated_depth_count)
 
@@ -234,7 +236,7 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
     else:
         depth_ratio = 0.3  # Conservative default
 
-    # Base threshold range (min and max) - similar to min_depth_ratio and max_depth_ratio in compute_targets
+    # Base threshold range (min and max)
     # These scale with total credits, but we want higher thresholds to be more selective
     if total_credits >= 200:
         min_threshold = 0.20
@@ -257,7 +259,6 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
 
     # Dynamic threshold calculation: base + scale * (1 - depth_ratio)
     # When depth_ratio is lower (fewer depth categories), threshold should be higher (more selective)
-    # This is inverse to compute_targets because we want fewer categories to qualify
     base = min_threshold
     scale = max_threshold - min_threshold
     # Invert the ratio: lower depth_ratio means higher threshold (more selective)
@@ -286,19 +287,13 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
     # Use gap-based threshold if available and reasonable, otherwise use computed dynamic threshold
     # Gap-based threshold takes priority as it represents a natural break in the data
     if gap_based_threshold is not None:
-        # Use gap-based threshold directly - it represents a natural break
-        # Ensure it's within reasonable bounds
         candidate_threshold = max(LOWER_BOUND, min(UPPER_BOUND, gap_based_threshold))
-        # The gap-based threshold should always be valid (it's set just above a category after a gap)
-        # So we can use it directly
         final_threshold = candidate_threshold
     else:
-        # If the top category is smaller than LOWER_BOUND, relax the lower bound so it can become depth.
         if max_percentage < LOWER_BOUND:
             final_threshold = max(0.0, max_percentage)
         else:
             final_threshold = max(LOWER_BOUND, min(UPPER_BOUND, dynamic_threshold))
-            # if clamping still leaves no category >= threshold, force threshold down to include top category
             if max_percentage < final_threshold:
                 final_threshold = max_percentage * 0.999999
 
@@ -323,12 +318,39 @@ def calculate_dynamic_threshold(category_percentages, total_credits, num_categor
 
 
 def compute_tshape(df, min_percentage=None):
-    """Compute T-shape metrics from categorized subjects."""
+    """
+    Compute T-shape metrics from categorized subjects.
+    
+    Calculates depth (specialization) and breadth (general knowledge) metrics
+    based on category percentages. Uses a dynamic threshold if min_percentage
+    is not provided.
+    
+    Args:
+        df: DataFrame with columns 'Category' and 'Credits', containing
+            categorized subjects
+        min_percentage: Optional minimum percentage threshold for depth categories.
+                       If None, a dynamic threshold is calculated based on the
+                       distribution of credits across categories.
+    
+    Returns:
+        tuple: (depth, breadth, depth_categories, breadth_categories, 
+                category_percentages, threshold_used)
+            - depth: Total credits in depth categories
+            - breadth: Number of breadth categories
+            - depth_categories: List of category names classified as depth
+            - breadth_categories: List of category names classified as breadth
+            - category_percentages: Series mapping category names to percentages
+            - threshold_used: The percentage threshold used to determine depth
+    
+    Note:
+        The 'Uncategorized' category is excluded from depth and breadth calculations.
+        Up to 4 categories can be classified as depth categories.
+    """
     total_credits = df['Credits'].sum()
     category_credits = df.groupby('Category')['Credits'].sum().sort_values(ascending=False)
     category_percentages = category_credits / total_credits
 
-    # Exclude 'Uncategorized' when computing threshold/depth/breadth
+    # Exclude 'Uncategorized' when computing threshold
     filtered_category_credits = category_credits.drop("Uncategorized", errors="ignore")
     filtered_category_percentages = filtered_category_credits / total_credits
     num_categories = len(filtered_category_percentages)
@@ -352,7 +374,6 @@ def compute_tshape(df, min_percentage=None):
         cat for cat in sorted_categories.index
         if sorted_categories[cat] >= min_percentage
     ]
-    # Depth: take up to max_depth categories
     depth_categories = eligible_categories[:4]
     depth = filtered_category_credits[depth_categories].sum()
 

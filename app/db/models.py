@@ -7,6 +7,20 @@ from datetime import datetime
 Base = declarative_base()
 
 class Course(Base):
+    """
+    SQLAlchemy model representing a course in the database.
+    
+    This model contains comprehensive course information including:
+    - Basic course information (code, name, credits, etc.)
+    - Course management details (guarantor, teachers, etc.)
+    - Prerequisites and requirements
+    - Study information (form, type, fields)
+    - Course content (goals, outline, learning outcomes)
+    - Evaluation and teaching methods
+    - Registration and enrollment statistics
+    - Grade distribution
+    - Category assignment for T-shape analysis
+    """
     __tablename__ = "courses"
 
     id = Column(Integer, primary_key=True)
@@ -131,6 +145,12 @@ class Course(Base):
 
 
 class Feedback(Base):
+    """
+    SQLAlchemy model representing user feedback.
+    
+    Stores feedback text submitted by users along with timestamps
+    for creation and last update.
+    """
     __tablename__ = "feedback"
 
     id = Column(Integer, primary_key=True, index=True)

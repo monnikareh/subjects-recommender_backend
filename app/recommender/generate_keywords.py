@@ -147,7 +147,6 @@ def update_database_schema():
         """))
         
         if not result.fetchone():
-            # Add the keywords column
             db.execute(text("ALTER TABLE courses ADD COLUMN keywords TEXT"))
             db.commit()
             logger.info("Added keywords column to courses table")
@@ -167,7 +166,6 @@ def generate_keywords_for_all_courses(batch_size: int = 100, faculty_filter: Opt
         # Update database schema first
         update_database_schema()
         
-        # Get all courses
         query = db.query(Course)
         if faculty_filter:
             query = query.filter(Course.faculty == faculty_filter)
@@ -185,7 +183,6 @@ def generate_keywords_for_all_courses(batch_size: int = 100, faculty_filter: Opt
             for course in courses:
                 existing = getattr(course, "keywords", None)
                 if existing is None or (isinstance(existing, str) and existing.strip() == ""):
-                    # Generate keywords
                     keywords = generate_keywords_for_course(course)
 
                     if keywords:
@@ -197,7 +194,6 @@ def generate_keywords_for_all_courses(batch_size: int = 100, faculty_filter: Opt
                     if processed % 50 == 0:
                         logger.info(f"Processed {processed}/{total_courses} courses")
             
-            # Commit batch
             db.commit()
             logger.info(f"Committed batch: {processed}/{total_courses} courses processed")
         
@@ -210,7 +206,6 @@ def generate_keywords_for_all_courses(batch_size: int = 100, faculty_filter: Opt
         db.close()
 
 if __name__ == "__main__":
-    # Run for all courses
     generate_keywords_for_all_courses()
 
 

@@ -51,7 +51,7 @@ def generate_subjects_info_faculty(faculty):
             file_content = f.read()
         files = {"keyfile": (f"prezentator-input_{faculty}.txt", file_content, "text/plain")}
 
-        # create a session local to this thread — do not reuse a global Session across threads
+        # creates a session local to this thread — does not reuse a global Session across threads
         with requests.Session() as session:
             logger.info(f"Submitting form for faculty {faculty}...")
             response = session.post(url, headers=headers, cookies=cookies, data=data, files=files)

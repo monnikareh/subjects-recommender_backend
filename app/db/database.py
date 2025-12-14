@@ -49,7 +49,19 @@ def create_tables():
 
 
 def save_courses_to_database(courses):
-    """Save parsed courses to the database by updating existing courses or adding new ones"""
+    """
+    Save parsed courses to the database by updating existing courses or adding new ones.
+    
+    Args:
+        courses: List of Course objects to save or update
+        
+    Note:
+        Courses are matched by course_code. If a course with the same code exists,
+        it will be updated. Otherwise, a new course will be added.
+        
+    Raises:
+        Exception: If database operation fails (transaction is rolled back)
+    """
     db = SessionLocal()
     updated_count = 0
     added_count = 0
@@ -87,7 +99,19 @@ def save_courses_to_database(courses):
         db.close()
 
 def save_not_existing_courses(courses):
-    """Save parsed courses to the database if they do not exist"""
+    """
+    Save parsed courses to the database only if they do not already exist.
+    
+    Args:
+        courses: List of Course objects to save
+        
+    Note:
+        Only courses that don't exist (by course_code) will be added.
+        Existing courses are skipped.
+        
+    Raises:
+        Exception: If database operation fails (transaction is rolled back)
+    """
     db = SessionLocal()
     added_count = 0
 
@@ -233,7 +257,12 @@ def update_courses_in_database(courses_data: List[dict]) -> int:
 
 # Test database connection
 def test_connection():
-    """Test the database connection"""
+    """
+    Test the database connection by executing a simple query.
+    
+    Returns:
+        bool: True if connection is successful, False otherwise
+    """
     try:
         with engine.connect() as connection:
             result = connection.execute(text("SELECT 1"))

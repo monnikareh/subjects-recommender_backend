@@ -1,4 +1,5 @@
 import atexit
+import json
 import os
 import sys
 import threading
@@ -7,21 +8,21 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Optional
 
+import pandas as pd
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI, HTTPException, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-import pandas as pd
 
 from app.api_models import TShapeResponse, TShapeRequest, CategoryInfo, RecommendationResponse, RecommendationRequest, \
-    CourseResponse, RoleTemplates, RoleCategory, FeedbackResponse, FeedbackCreate, TaskStatusResponse, TaskCreateResponse
-from app.task_manager import task_manager
-from app.logger_definition import logger
-from app.db.database import SessionLocal, get_courses_from_database, create_tables
-from app.db.models import Course, Feedback
+    CourseResponse, RoleTemplates, RoleCategory, FeedbackResponse, FeedbackCreate, TaskStatusResponse, \
+    TaskCreateResponse
 from app.courses_update.update_subjects import update_subjects
-import json
+from app.db.database import SessionLocal, get_courses_from_database
+from app.db.models import Course, Feedback
+from app.logger_definition import logger
+from app.task_manager import task_manager
 
 sys.path.append(os.path.join(os.path.dirname(__file__), 't-shape_generator'))
 
@@ -44,7 +45,6 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown()
         logger.info("Scheduler shut down successfully")
 
-# FastAPI app instance
 app = FastAPI(
     title="Subjects Recommender API",
     description="API for managing and searching university courses",
@@ -52,7 +52,6 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Initialize scheduler
 scheduler = BackgroundScheduler()
 
 
@@ -61,31 +60,27 @@ def cleanup_outputs_job():
     try:
         logger.info("Starting scheduled cleanup job for outputs folder")
         
-        # Path to outputs folder
         outputs_path = Path("app/subjects_update/subject_generator/prezentator_outputs")
         
         if not outputs_path.exists():
             logger.warning("Outputs folder does not exist, skipping cleanup")
             return
         
-        # Calculate cutoff time (30 days ago)
         cutoff_time = time.time() - (30 * 24 * 60 * 60)  # 30 days in seconds
         
         total_files_removed = 0
         total_size_freed = 0
         
-        # Walk through all subdirectories
         for root, dirs, files in os.walk(outputs_path):
             for file in files:
                 file_path = Path(root) / file
                 try:
-                    # Get file modification time
                     file_mtime = file_path.stat().st_mtime
                     
                     # If file is older than cutoff time, remove it
                     if file_mtime < cutoff_time:
                         file_size = file_path.stat().st_size
-                        file_path.unlink()  # Remove the file
+                        file_path.unlink()
                         total_files_removed += 1
                         total_size_freed += file_size
                         logger.debug(f"Removed old file: {file_path}")
@@ -103,13 +98,11 @@ def refresh_embeddings_cache_job():
     try:
         logger.info("Starting scheduled embeddings cache refresh job")
         
-        # Get all courses from database
         courses = get_courses_from_database(faculty='FI')
         if not courses:
             logger.warning("No courses found for cache refresh")
             return
         
-        # Force rebuild the cache
         initialize_cache_with_all_courses(courses, force_rebuild=True)
         
         logger.info(f"Embeddings cache refresh completed for {len(courses)} courses")
@@ -146,8 +139,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Dependency to get database session
 def get_db():
+    """
+    FastAPI dependency to get a database session.
+    
+    Yields:
+        Session: SQLAlchemy database session
+        
+    Note:
+        The session is automatically closed after the request is processed.
+    """
     db = SessionLocal()
     try:
         yield db
@@ -177,7 +178,6 @@ async def get_scheduler_status():
 async def trigger_cleanup_manually():
     """Manually trigger the cleanup job for outputs folder"""
     try:
-        # Run the job immediately
         cleanup_outputs_job()
         return {"message": "Cleanup job triggered successfully", "status": "running"}
     except Exception as e:
@@ -187,7 +187,6 @@ async def trigger_cleanup_manually():
 async def trigger_cache_refresh_manually():
     """Manually trigger the embeddings cache refresh job"""
     try:
-        # Run the job immediately
         refresh_embeddings_cache_job()
         return {"message": "Cache refresh job triggered successfully", "status": "running"}
     except Exception as e:
@@ -203,10 +202,8 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
     """
     try:
 
-        # Load courses from database
         logger.info("Loading courses from database for T-shape analysis")
         
-        # Apply faculty filter if provided
         if request.faculty_filter:
             database_courses = get_courses_from_database(request.faculty_filter)
         else:
@@ -304,20 +301,34 @@ async def analyze_tshape(request: TShapeRequest, db: Session = Depends(get_db)):
 
 
 def get_recommendations_task(request: RecommendationRequest, task_id: str):
+    """
+    Background task function to generate course recommendations.
+    
+    This function processes a recommendation request asynchronously:
+    - Maps sentence-based categories to actual category names if provided
+    - Computes target credits for depth and breadth categories
+    - Generates course recommendations using linear optimization
+    - Updates the task status throughout the process
+    
+    Args:
+        request: RecommendationRequest containing user preferences and constraints
+        task_id: Unique identifier for tracking this task's progress
+        
+    Note:
+        This function is designed to run in a background thread and updates
+        the task manager with progress and results.
+    """
     try:
         task_manager.start_task(task_id)
         
         logger.info(
             f"[Task {task_id}] Starting recommendation generation for {len(request.depth_categories or [])} depth and {len(request.breadth_categories or [])} breadth categories")
 
-        # Set default current credits if not provided
         current_credits = request.current_credits or {}
         
-        # Initialize category_target_texts if not provided
         if request.category_target_texts is None:
             request.category_target_texts = {}
             
-        # Initialize categories lists if not provided
         if request.depth_categories is None:
             request.depth_categories = []
         if request.breadth_categories is None:
@@ -326,7 +337,6 @@ def get_recommendations_task(request: RecommendationRequest, task_id: str):
         available_categories = get_available_categories(faculty=request.faculty)
         if request.depth_sentences:
 
-            # Convert string keys to integers if needed
             if isinstance(request.depth_sentences, dict):
                 depth_sentences = {int(k): v for k, v in request.depth_sentences.items()}
             else:
@@ -339,9 +349,7 @@ def get_recommendations_task(request: RecommendationRequest, task_id: str):
 
             request.category_target_texts.update(depth_result['semantic_filters'])
 
-        # Process breadth sentences if provided
         if request.breadth_sentences:
-            # Convert string keys to integers if needed
             if isinstance(request.breadth_sentences, dict):
                 breadth_sentences = {int(k): v for k, v in request.breadth_sentences.items()}
             else:
@@ -362,7 +370,7 @@ def get_recommendations_task(request: RecommendationRequest, task_id: str):
             breadth_categories=breadth,
             max_credits=request.max_credits
         )
-        # Convert completed courses to set
+
         completed_courses = set(request.completed_courses) if request.completed_courses else set()
 
         # Get recommendations using linear optimization
@@ -379,7 +387,6 @@ def get_recommendations_task(request: RecommendationRequest, task_id: str):
             faculty=request.faculty
         )
 
-        # Calculate total recommended credits
         total_recommended_credits = sum(course.credits or 0 for course in recommended_courses)
 
         logger.info(
@@ -422,10 +429,8 @@ async def create_recommendation_task(request: RecommendationRequest, db: Session
     - Mixed approach: combine both methods
     """
     try:
-        # Create a new task
         task_id = task_manager.create_task()
         
-        # Start the recommendation generation in a background thread
         thread = threading.Thread(
             target=get_recommendations_task,
             args=(request, task_id),
@@ -475,6 +480,18 @@ async def get_recommendation_status(task_id: str):
 
 @app.post("/cancel/{task_id}")
 async def cancel_task(task_id: str):
+    """
+    Cancel a running or pending task.
+    
+    Args:
+        task_id: The unique identifier of the task to cancel
+        
+    Returns:
+        dict: Success message with task ID
+        
+    Raises:
+        HTTPException: 404 if the task is not found
+    """
     ok = task_manager.cancel_task(task_id)
     if not ok:
         raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
@@ -671,7 +688,6 @@ async def get_role_templates():
     """
     try:
         
-        # Path to the tshape_templates folder
         templates_path = Path("app/tshape_generator/tshape_templates")
         
         if not templates_path.exists():
@@ -679,25 +695,19 @@ async def get_role_templates():
         
         role_templates = []
         
-        # Get all JSON files in the templates folder
         json_files = list(templates_path.glob("*.json"))
         
         for json_file in json_files:
             try:
-                # Extract role name from filename (remove .json extension)
                 role_name = json_file.stem
                 
-                # Read and parse the JSON file
                 with open(json_file, 'r', encoding='utf-8') as f:
                     data = json.load(f)
                 
-                # Handle different JSON structures
                 if "Depth" in data and "Breadth" in data:
-                    # Direct structure: {"Depth": {...}, "Breadth": {...}}
                     depth_data = data["Depth"]
                     breadth_data = data["Breadth"]
                 else:
-                    # Look for nested structure - check if any key contains Depth and Breadth
                     role_data = None
                     for key, value in data.items():
                         if isinstance(value, dict) and "Depth" in value and "Breadth" in value:
@@ -708,11 +718,9 @@ async def get_role_templates():
                         depth_data = role_data.get("Depth", {})
                         breadth_data = role_data.get("Breadth", {})
                     else:
-                        # Skip files that don't match expected structure
                         logger.warning(f"Skipping {json_file.name}: unexpected structure")
                         continue
                 
-                # Convert depth categories
                 depth_categories = []
                 for category_name, description in depth_data.items():
                     depth_categories.append(RoleCategory(
@@ -720,7 +728,6 @@ async def get_role_templates():
                         description=description
                     ))
                 
-                # Convert breadth categories
                 breadth_categories = []
                 for category_name, description in breadth_data.items():
                     breadth_categories.append(RoleCategory(
@@ -728,7 +735,6 @@ async def get_role_templates():
                         description=description
                     ))
                 
-                # Create role template
                 role_template = RoleTemplates(
                     role=role_name,
                     depth_categories=depth_categories,
@@ -759,7 +765,6 @@ async def create_feedback(feedback: FeedbackCreate, db: Session = Depends(get_db
     This endpoint allows users to submit feedback text which will be stored in the database.
     """
     try:
-        # Create new feedback entry
         db_feedback = Feedback(text=feedback.text)
         db.add(db_feedback)
         db.commit()
@@ -787,13 +792,11 @@ async def delete_feedback(feedback_id: int, db: Session = Depends(get_db)):
     This endpoint allows deletion of feedback entries by their ID.
     """
     try:
-        # Find the feedback entry
         db_feedback = db.query(Feedback).filter(Feedback.id == feedback_id).first()
         
         if not db_feedback:
             raise HTTPException(status_code=404, detail=f"Feedback with ID {feedback_id} not found")
         
-        # Delete the feedback
         db.delete(db_feedback)
         db.commit()
         
@@ -863,11 +866,29 @@ async def get_feedback_by_id(feedback_id: int, db: Session = Depends(get_db)):
         raise HTTPException(status_code=500, detail=f"Failed to retrieve feedback: {str(e)}")
 
 def subjects_update_task(faculty: Optional[str], task_id: str):
+    """
+    Background task function to update subjects/courses in the database.
+    
+    This function runs the subject update process asynchronously:
+    - Fetches and parses course data from external sources
+    - Updates the database with new course information
+    - Supports cancellation during execution
+    
+    Args:
+        faculty: Optional faculty code to filter updates (None for all faculties)
+        task_id: Unique identifier for tracking this task's progress
+        
+    Note:
+        This function is designed to run in a background thread and updates
+        the task manager with progress and results. It supports cancellation
+        through the check_cancel callback.
+    """
     try:
         task_manager.start_task(task_id)
         logger.info(f"[Task {task_id}] Starting subjects update for faculty={faculty}")
 
         def check_cancel() -> bool:
+            """Check if the task has been cancelled."""
             t = task_manager.get_task(task_id)
             return bool(t and getattr(t, "cancelled", False))
 
@@ -887,6 +908,21 @@ def subjects_update_task(faculty: Optional[str], task_id: str):
 
 @app.post("/subjects/update", response_model=TaskCreateResponse)
 async def subjects_update_endpoint(faculty: Optional[str] = Query(None, description="Faculty code to update (optional)")):
+    """
+    Create a background task to update subjects/courses in the database.
+    
+    This endpoint immediately returns a task ID. Use the /recommendations/status/{task_id}
+    endpoint to check the status and retrieve results once the task is completed.
+    
+    Args:
+        faculty: Optional faculty code to filter updates (None for all faculties)
+        
+    Returns:
+        TaskCreateResponse: Task ID and initial status
+        
+    Raises:
+        HTTPException: 500 if task creation fails
+    """
     try:
         task_id = task_manager.create_task()
 

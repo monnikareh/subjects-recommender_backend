@@ -34,7 +34,6 @@ def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
         logger.warning("No courses provided to convert.")
         return pd.DataFrame()
 
-    # Get all column names from SQLAlchemy model
     mapper = inspect(Course)
     column_names = [column.key for column in mapper.columns]
 
@@ -43,7 +42,6 @@ def courses_to_dataframe(courses: List[Course]) -> pd.DataFrame:
         row = {}
         for col in column_names:
             value = getattr(course, col)
-            # replace None with empty string to avoid NaN if you prefer
             row[col] = value if value is not None else ""
         data.append(row)
 
@@ -82,7 +80,6 @@ class BERTopicCategorizer:
         self.n_topics = len(self._get_default_categories()) if n_topics is None else n_topics
         self.use_predefined = use_predefined
         
-        # Initialize components
         self.topic_model = None
         self.embedding_model = None
         self.topics = None
@@ -134,7 +131,6 @@ class BERTopicCategorizer:
             random_state=42
         )
         try:
-            # Initialize embedding model
             self.embedding_model = SentenceTransformer(self.embedding_model_name)
 
             if self.use_predefined and self.n_topics:
@@ -172,7 +168,6 @@ class BERTopicCategorizer:
                 logger.info("✓ Fallback to default BERTopic configuration successful")
             except Exception as e2:
                 logger.error(f"Failed to initialize default BERTopic: {e2}")
-                # Try with minimal configuration
                 try:
                     logger.info("Attempting minimal BERTopic configuration...")
                     self.topic_model = BERTopic(verbose=False)
@@ -187,13 +182,8 @@ class BERTopicCategorizer:
         if not text or pd.isna(text):
             return ""
         
-        # Convert to string and lowercase
         text = str(text).lower()
-        
-        # Remove special characters but keep spaces and basic punctuation
         text = re.sub(r'[^\w\s\-\.]', ' ', text)
-        
-        # Remove extra whitespace
         text = re.sub(r'\s+', ' ', text).strip()
         
         return text
@@ -203,7 +193,6 @@ class BERTopicCategorizer:
         texts = []
         
         for _, row in courses_df.iterrows():
-            # Get English fields
             course_name = str(row.get('course_name_en', ''))
             if not course_name:
                 course_name = str(row.get('course_name', ''))
@@ -213,7 +202,6 @@ class BERTopicCategorizer:
             learning_outcomes = str(row.get('learning_outcomes_en', ''))
             prerequisites = str(row.get('prerequisites_text_en', ''))
             
-            # Combine non-empty fields
             text_parts = []
             
             if course_name and course_name.strip():
@@ -231,7 +219,6 @@ class BERTopicCategorizer:
             if prerequisites and prerequisites.strip():
                 text_parts.append(prerequisites)
             
-            # If we have any text, combine it
             if text_parts:
                 combined_text = ". ".join(text_parts)
                 processed_text = self.preprocess_text(combined_text)
@@ -239,11 +226,9 @@ class BERTopicCategorizer:
                 if processed_text:
                     texts.append(processed_text)
                 else:
-                    # Fallback to just course name
                     fallback_text = self.preprocess_text(course_name)
                     texts.append(fallback_text if fallback_text else "unknown course")
             else:
-                # If no English fields available, use course name as fallback
                 fallback_text = self.preprocess_text(course_name)
                 texts.append(fallback_text if fallback_text else "unknown course")
         
@@ -269,23 +254,18 @@ class BERTopicCategorizer:
             logger.error("No courses found in database")
             return pd.DataFrame()
         
-        # Change this to custom courses_to_dataframe that will work only with the rows I need?
         courses_df = courses_to_dataframe(courses)
         
-        # Create text representations
         texts = self.create_course_texts(courses_df)
         logger.info(f"Created {len(texts)} course texts")
 
         self.topics, self.probs = self.topic_model.fit_transform(texts)
 
-        # Get topic information
         topic_info = self.topic_model.get_topic_info()
         logger.info(f"Found {len(topic_info)} topics")
         
-        # Map topics to categories
         self.topic_labels = self._map_topics_to_categories(topic_info)
         
-        # Handle manual labels
         if manual_labels:
             logger.info(f"Applying {len(manual_labels)} manual labels")
             for i, (_, row) in enumerate(courses_df.iterrows()):
@@ -293,7 +273,6 @@ class BERTopicCategorizer:
                 if course_code in manual_labels:
                     # Override topic assignment for manually labeled courses
                     manual_category = manual_labels[course_code]
-                    # Find or create topic for this manual category
                     topic_id = self._get_or_create_topic_for_category(manual_category)
                     self.topics[i] = topic_id
                     if self.probs is not None:
@@ -304,7 +283,6 @@ class BERTopicCategorizer:
                         else:
                             self.probs[i] = 0.95
         
-        # Add results to dataframe
         result_df = courses_df.copy()
         result_df['Topic_ID'] = self.topics
         result_df['Category'] = [self.topic_labels.get(topic, f"Topic {topic}") for topic in self.topics]
@@ -322,7 +300,6 @@ class BERTopicCategorizer:
     def _map_topics_to_categories(self, topic_info: pd.DataFrame) -> Dict[int, str]:
         """Map discovered topics to predefined categories based on similarity."""
         if not self.use_predefined or not self.predefined_categories:
-            # Create generic topic labels
             topic_labels = {}
             for _, row in topic_info.iterrows():
                 topic_id = row['Topic']
@@ -330,7 +307,6 @@ class BERTopicCategorizer:
                 topic_labels[topic_id] = topic_name
             return topic_labels
         
-        # Get topic words for each discovered topic
         topic_labels = {}
         category_embeddings = self._create_predefined_topic_embeddings()
         
@@ -371,15 +347,12 @@ class BERTopicCategorizer:
         if not self.predefined_categories:
             return None
         
-        # Create representative text for each category
         category_texts = []
         for category in self.predefined_categories:
-            # Create descriptive text for each category
             category_description = self._get_category_description(category)
             combined_text = f"{category}. {category_description}"
             category_texts.append(combined_text)
         
-        # Generate embeddings for category texts
         if self.embedding_model:
             category_embeddings = self.embedding_model.encode(category_texts, normalize_embeddings=True)
             if isinstance(category_embeddings, np.ndarray) and category_embeddings.dtype != np.float32:
@@ -429,12 +402,10 @@ class BERTopicCategorizer:
 
     def _get_or_create_topic_for_category(self, category: str) -> int:
         """Get or create a topic ID for a manual category."""
-        # Check if category already has a topic
         for topic_id, topic_label in self.topic_labels.items():
             if topic_label == category:
                 return topic_id
         
-        # Create new topic ID (use negative numbers for manual categories)
         new_topic_id = -(len(self.topic_labels) + 1)
         self.topic_labels[new_topic_id] = category
         return new_topic_id
@@ -451,11 +422,9 @@ class BERTopicCategorizer:
             logger.warning("No data to save to database")
             return
 
-        # Convert DataFrame to list of dictionaries for database update
         courses_data = []
         
         for _, row in categorized_df.iterrows():
-            # Ensure required fields are present
             if pd.isna(row.get('course_code')) or pd.isna(row.get('faculty')) or pd.isna(row.get('semester')):
                 logger.warning(f"Skipping row with missing required fields: {row.get('course_code', 'N/A')}")
                 continue
@@ -481,8 +450,7 @@ class BERTopicCategorizer:
             return pd.DataFrame()
         
         topic_info = self.topic_model.get_topic_info()
-        
-        # Add custom labels
+
         topic_info['Custom_Label'] = topic_info['Topic'].map(self.topic_labels)
         
         return topic_info
@@ -497,7 +465,6 @@ def categorize_fi():
 
         logger.info(f"Found {len(courses)} courses for faculty FI")
 
-        # Create hybrid BERTopic categorizer
         categorizer = BERTopicCategorizer(
             embedding_model="all-MiniLM-L6-v2",
             min_topic_size=2,
@@ -530,7 +497,6 @@ def categorize_other_faculties():
         logger.info(f"\n--- Processing faculty: {faculty} ---")
 
         try:
-            # Get courses for this faculty
             courses = get_courses_from_database(faculty)
             if not courses:
                 logger.warning(f"No courses found for faculty {faculty}")
@@ -552,5 +518,3 @@ def categorize_other_faculties():
 
         except Exception as e:
             logger.error(f"Failed to process faculty {faculty}: {e}")
-
-categorize_other_faculties()

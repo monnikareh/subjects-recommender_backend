@@ -16,7 +16,6 @@ import numpy as np
 from typing import List, Dict, Tuple
 import pandas as pd
 
-# Add project root to path
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__)))
 if project_root not in sys.path:
     sys.path.insert(0, project_root)
@@ -63,14 +62,12 @@ class CategoryAssigner:
         """Get representative courses for each category in a faculty."""
         db = SessionLocal()
         try:
-            # Get all courses with categories for this faculty
             categorized_courses = db.query(Course).filter(
                 Course.faculty == faculty,
                 Course.category.isnot(None),
                 Course.category != ''
             ).all()
             
-            # Group by category
             category_representatives = {}
             for course in categorized_courses:
                 category = course.category
@@ -115,7 +112,6 @@ class CategoryAssigner:
                 
                 embeddings = self.categorizer.embedding_model.encode(category_texts)
                 
-                # Average the embeddings to get a category representation
                 category_embedding = np.mean(embeddings, axis=0)
                 category_embeddings[category] = category_embedding
                 
@@ -166,13 +162,11 @@ class CategoryAssigner:
         best_score = 0.0
         
         for category, courses in category_representatives.items():
-            # Collect all words from representative courses
             category_words = set()
             for rep_course in courses:
                 rep_text = self.create_course_text(rep_course)
                 category_words.update(rep_text.lower().split())
             
-            # Calculate word overlap
             if category_words:
                 overlap = len(course_words.intersection(category_words))
                 total_words = len(course_words.union(category_words))
@@ -188,14 +182,12 @@ class CategoryAssigner:
         """Assign categories to uncategorized courses using intelligent matching."""
         logger.info(f"=== Processing faculty: {faculty} ===")
         
-        # Get category representatives
         category_representatives = self.get_category_representatives(faculty)
         
         if not category_representatives:
             logger.warning(f"No existing categories found for faculty {faculty}. Skipping.")
             return 0
         
-        # Get uncategorized courses and keep the session open
         db = SessionLocal()
         try:
             uncategorized_courses = db.query(Course).filter(
@@ -209,14 +201,11 @@ class CategoryAssigner:
             
             logger.info(f"Found {len(uncategorized_courses)} uncategorized courses")
             
-            # Create category embeddings using the embedder
             category_embeddings = self.create_category_embeddings(category_representatives)
             
-            # Log available categories
             available_categories = list(category_embeddings.keys())
             logger.info(f"📋 Available categories for assignment: {', '.join(available_categories)}")
             
-            # Assign categories
             updated_count = 0
             low_confidence_count = 0
             
@@ -269,24 +258,20 @@ def check_database_categories():
     
     db = SessionLocal()
     try:
-        # Check total courses
         total_courses = db.query(Course).count()
         logger.info(f"📊 Total courses in database: {total_courses}")
         
-        # Check courses with categories
         categorized_courses = db.query(Course).filter(
             Course.category.isnot(None),
             Course.category != ''
         ).count()
         logger.info(f"📊 Courses with categories: {categorized_courses}")
         
-        # Check uncategorized courses
         uncategorized_courses = db.query(Course).filter(
             (Course.category.is_(None) | (Course.category == ''))
         ).count()
         logger.info(f"📊 Uncategorized courses: {uncategorized_courses}")
         
-        # Check by faculty
         faculties = get_all_faculties()
         for faculty in faculties:
             faculty_total = db.query(Course).filter(Course.faculty == faculty).count()
@@ -310,8 +295,7 @@ def main():
     check_database_categories()
     
     assigner = CategoryAssigner()
-    
-    # Get all faculties
+
     all_faculties = get_all_faculties()
     # all_faculties = ['FI']
     if not all_faculties:
@@ -334,5 +318,3 @@ def main():
     
     logger.info("\n" + "="*50)
     check_database_categories()
-
-main()

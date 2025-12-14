@@ -256,7 +256,6 @@ def initialize_cache_with_all_courses(courses: List[Any], force_rebuild: bool = 
     """Initialize the embedding cache with all courses."""
     embedding_manager = get_embedding_manager()
     
-    # Check if we should rebuild the cache
     if force_rebuild or embedding_manager.should_rebuild_cache(courses):
         logger.info("Building/rebuilding embedding cache for all courses...")
         embedding_manager.build_embeddings_index(courses, force_rebuild=force_rebuild)

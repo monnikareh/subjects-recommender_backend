@@ -48,7 +48,7 @@ def parse_courses_for_faculty(faculty_name, faculty_files=None):
     
     print(f"Found {len(course_matches)} course objects in faculty {faculty_name}")
     
-    # Field mapping from prezentator fields to my model fields
+    # Field mapping from prezentator fields to own model fields
     field_mapping = {
         'F_PREDM_KOD': 'course_code',
         'F_PREDM_KOD_BEZ_FAK': 'course_code_without_faculty',
