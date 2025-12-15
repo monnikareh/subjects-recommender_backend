@@ -424,3 +424,17 @@ subjects-recommender_backend/
 - **python-dotenv** (1.1.1): Environment variable management
 
 See `requirements.txt` for the complete list of dependencies.
+
+## Contributing
+
+This is a Master's thesis project. For questions or contributions, please contact the author.
+
+## Author
+
+**Monika Reháková**
+
+- LinkedIn: [Monika Reháková](https://www.linkedin.com/in/monika-reh%C3%A1kov%C3%A1-328896246/)
+
+## License
+
+This project is part of a Master's thesis at Masaryk University.

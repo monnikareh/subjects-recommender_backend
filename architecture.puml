@@ -1,4 +1,4 @@
-@startuml Subjects Recommender Backend Architecture
+@startuml Courses Recommender Backend Architecture
 
 !theme plain
 skinparam componentStyle rectangle
@@ -24,7 +24,7 @@ package "Business Logic Layer" #LightGreen {
 package "Data Layer" #LightYellow {
     component "Embedding Manager" as Embedder
     component "Database Layer" as DB
-    database "SQLite Database\n(courses.db)" as SQLite
+    database "PostgreSQL Database\n(courses.db)" as PostgreSQL
     file "FAISS Index\n(course_index.faiss)" as FAISSIndex
     file "Metadata Cache\n(course_metadata.pkl)" as MetadataCache
 }
@@ -32,7 +32,7 @@ package "Data Layer" #LightYellow {
 package "External Services" #LightCoral {
     cloud "Google Gemini API" as Gemini
     cloud "CERIT-SC Chat AI\nAPI" as ChatAI
-    cloud "Prezentator API" as Prezentator
+    cloud "IS MUNI Presenter" as Presenter
 }
 
 ' API Layer connections
@@ -57,14 +57,14 @@ Categorizer ---> DB : reads/writes\ncategories
 Categorizer ---> Embedder : uses embeddings
 
 CoursesUpdate ---> DB : saves courses
-CoursesUpdate ---> Prezentator : fetches\ncourse data
+CoursesUpdate ---> Presenter : fetches\ncourse data
 
 ' Data Layer connections
 Embedder ---> FAISSIndex : persists index
 Embedder ---> MetadataCache : persists metadata
 Embedder ---> DB : loads courses\nfor indexing
 
-DB ---> SQLite : SQL operations
+DB ---> PostgreSQL : SQL operations
 
 ' Task Manager connections
 TaskManager ..> Recommender : manages\nrecommendation tasks
@@ -87,7 +87,7 @@ end note
 
 note right of Recommender
   **Key Features:**
-  • Linear optimization for
+  • Linear optimisation for
     course selection
   • Semantic filtering using
     embeddings
